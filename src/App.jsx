@@ -15,6 +15,7 @@ import {
   LogOut,
   MapPin,
   Menu,
+  PackageOpen,
   Plus,
   RefreshCw,
   Search,
@@ -29,11 +30,12 @@ import {
   X,
 } from 'lucide-react';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
+import { emptyPersonalPropertyServiceDraft, isPersonalPropertyServiceDraftComplete } from './lib/personalPropertyServices';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { createCashPaperEntry, createEvent, createExchangeProposal, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateCashPaperEntry, updateProperty, updateUserProfile } from './lib/data';
+import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -42,6 +44,7 @@ const navItems = [
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'offers', label: 'Exchange offers', icon: Handshake },
   { id: 'cash-paper', label: 'Cash and Paper', icon: WalletCards, admin: true },
+  { id: 'personal-property-services', label: 'Personal Property and Services', icon: PackageOpen, admin: true },
   { id: 'zander', label: 'Zander board', icon: ClipboardCheck },
   { id: 'admin', label: 'Administration', icon: ShieldCheck, admin: true },
 ];
@@ -174,6 +177,7 @@ function App() {
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
+    'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
@@ -209,7 +213,7 @@ function App() {
           <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu /></button>
           <div className="topbar-title"><span>WEC member portal</span><strong>{navItems.find((item) => item.id === active)?.label}</strong></div>
           <div className="topbar-actions">
-            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && ['admin', 'cash-paper'].includes(active)) setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
+            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && ['admin', 'cash-paper', 'personal-property-services'].includes(active)) setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
             <button className="icon-button" aria-label="Search"><Search size={19} /></button>
             <button className="icon-button" aria-label="Sign out" onClick={() => isSupabaseConfigured && supabase.auth.signOut()}><LogOut size={19} /></button>
           </div>
@@ -464,6 +468,117 @@ function CashAndPaper({ live, notify, adminUserId }) {
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
             <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving || editingId !== null} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
+            <td><span className="new-row-id">Auto-save</span></td>
+          </tr>
+        </tbody>
+      </table></div>
+      <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>
+    </div>
+  </>;
+}
+
+function PersonalPropertyServices({ live, notify, adminUserId }) {
+  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const [entries, setEntries] = useState([]);
+  const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
+  const [loading, setLoading] = useState(live);
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState(emptyPersonalPropertyServiceDraft);
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!live) return;
+    Promise.all([loadUsers(), loadPersonalPropertyServiceEntries()])
+      .then(([loadedUsers, loadedEntries]) => {
+        setUsers(loadedUsers.filter((user) => user.isActive));
+        setEntries(loadedEntries);
+      })
+      .catch((loadError) => setError(loadError.message || 'Unable to load personal property and services entries.'))
+      .finally(() => setLoading(false));
+  }, [live]);
+
+  const saveDraft = async (nextDraft) => {
+    if (!isPersonalPropertyServiceDraftComplete(nextDraft) || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === nextDraft.userId);
+      const entry = live
+        ? await createPersonalPropertyServiceEntry(adminUserId, nextDraft)
+        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', value: Number(nextDraft.value), resourceType: nextDraft.resourceType, notes: nextDraft.notes.trim() };
+      setEntries((current) => [...current, entry]);
+      setDraft(emptyPersonalPropertyServiceDraft());
+      notify(`${entry.name}'s ${entry.resourceType === 'service' ? 'service' : 'personal property'} entry was added`);
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save this personal property or service entry.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateDraft = (field, value) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+  };
+
+  const startEditing = (entry) => {
+    setError('');
+    setEditingId(entry.id);
+    setEditDraft({ userId: entry.userId, value: String(entry.value), resourceType: entry.resourceType, notes: entry.notes || '' });
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditDraft(emptyPersonalPropertyServiceDraft());
+  };
+
+  const saveEdit = async () => {
+    if (!isPersonalPropertyServiceDraftComplete(editDraft) || updating) {
+      if (!isPersonalPropertyServiceDraftComplete(editDraft)) setError('Choose a user, enter a value greater than zero, and select Personal Property or Service.');
+      return;
+    }
+    setUpdating(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === editDraft.userId);
+      const updatedEntry = live
+        ? await updatePersonalPropertyServiceEntry(editingId, editDraft)
+        : { id: editingId, userId: editDraft.userId, name: selectedUser?.fullName || 'Council member', value: Number(editDraft.value), resourceType: editDraft.resourceType, notes: editDraft.notes.trim() };
+      setEntries((current) => current.map((entry) => entry.id === editingId ? updatedEntry : entry));
+      cancelEditing();
+      notify('Personal Property and Services entry updated');
+    } catch (updateError) {
+      setError(updateError.message || 'Unable to update this personal property or service entry.');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  return <>
+    <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy="Record the personal property or services each council member has available to support an exchange." />
+    {error && <div className="error-banner"><strong>Personal Property and Services needs attention.</strong><span>{error}</span></div>}
+    <div className="panel admin-table-panel cash-paper-panel">
+      <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
+      <div className="table-wrap"><table className="cash-paper-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Value</th><th>Personal Property or Service</th><th>Notes</th><th>Actions</th></tr></thead>
+        <tbody>
+          {entries.map((entry) => editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Value for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.value} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, value: event.target.value }))} /></label></td>
+            <td><select aria-label={`Personal Property or Service for entry ${entry.id}`} value={editDraft.resourceType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, resourceType: event.target.value }))}><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
+            <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Describe the property or service" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
+            <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
+          </tr> : <tr key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td><button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button></td>
+          </tr>)}
+          <tr className="cash-paper-entry-row">
+            <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Value" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.value} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('value', event.target.value)} /></label></td>
+            <td><select aria-label="Personal Property or Service" value={draft.resourceType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('resourceType', event.target.value)}><option value="" disabled>Select one</option><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
+            <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Describe the property or service" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
             <td><span className="new-row-id">Auto-save</span></td>
           </tr>
         </tbody>

@@ -288,3 +288,46 @@ export async function updateCashPaperEntry(entryId, values) {
   if (error) throw error;
   return toCashPaperEntry(data);
 }
+
+const toPersonalPropertyServiceEntry = (row) => ({
+  id: String(row.id),
+  userId: row.user_id,
+  name: row.user?.full_name || 'Council member',
+  value: Number(row.value),
+  resourceType: row.resource_type,
+  notes: row.notes || '',
+});
+
+const personalPropertyServiceSelect = 'id, user_id, value, resource_type, notes, user:profiles!personal_property_service_entries_user_id_fkey(full_name)';
+
+export async function loadPersonalPropertyServiceEntries() {
+  const { data, error } = await supabase
+    .from('personal_property_service_entries')
+    .select(personalPropertyServiceSelect)
+    .order('id', { ascending: true });
+  if (error) throw error;
+  return (data || []).map(toPersonalPropertyServiceEntry);
+}
+
+export async function createPersonalPropertyServiceEntry(adminUserId, values) {
+  const { data, error } = await supabase.from('personal_property_service_entries').insert({
+    user_id: values.userId,
+    value: Number(values.value),
+    resource_type: values.resourceType,
+    notes: values.notes?.trim() || null,
+    created_by: adminUserId,
+  }).select(personalPropertyServiceSelect).single();
+  if (error) throw error;
+  return toPersonalPropertyServiceEntry(data);
+}
+
+export async function updatePersonalPropertyServiceEntry(entryId, values) {
+  const { data, error } = await supabase.from('personal_property_service_entries').update({
+    user_id: values.userId,
+    value: Number(values.value),
+    resource_type: values.resourceType,
+    notes: values.notes?.trim() || null,
+  }).eq('id', entryId).select(personalPropertyServiceSelect).single();
+  if (error) throw error;
+  return toPersonalPropertyServiceEntry(data);
+}
