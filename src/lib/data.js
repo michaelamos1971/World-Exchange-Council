@@ -8,6 +8,13 @@ export const toProperty = (row) => ({
   value: Number(row.market_value),
   debt: Number(row.debt),
   noi: Number(row.noi || 0),
+  rent: Number(row.rent_amount || 0),
+  rentPeriod: row.rent_period || 'monthly',
+  squareFeet: row.square_feet ? Number(row.square_feet) : null,
+  acreage: row.acreage ? Number(row.acreage) : null,
+  bedrooms: row.bedroom_count ? Number(row.bedroom_count) : null,
+  bathrooms: row.bathroom_count ? Number(row.bathroom_count) : null,
+  loadingBayDoors: row.loading_bay_door_count || null,
   size: row.square_feet ? `${Number(row.square_feet).toLocaleString()} sq ft` : row.acreage ? `${row.acreage} acres` : row.unit_count ? `${row.unit_count} doors` : '—',
   zoning: row.zoning || '—',
   status: row.status === 'available' ? 'Available' : row.status === 'inactive' ? 'Inactive' : 'Draft',
@@ -64,8 +71,12 @@ export async function createProperty(userId, values) {
     market_value: values.value,
     debt: values.debt,
     noi: values.noi || null,
+    rent_amount: values.rent || null,
+    rent_period: values.rentPeriod || 'monthly',
     square_feet: values.squareFeet || null,
     acreage: values.acreage || null,
+    bedroom_count: values.bedrooms || null,
+    bathroom_count: values.bathrooms || null,
     unit_count: values.unitCount || null,
     loading_bay_door_count: values.loadingBayDoors || null,
     tenant_count: values.tenantCount || null,
@@ -118,4 +129,3 @@ export async function createRegistration(userId, event) {
   if (error) throw error;
   return data;
 }
-
