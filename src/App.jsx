@@ -1,0 +1,296 @@
+import { useMemo, useState } from 'react';
+import {
+  ArrowRight,
+  BadgeDollarSign,
+  Building2,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  CircleDollarSign,
+  ClipboardCheck,
+  FileText,
+  Handshake,
+  LayoutDashboard,
+  Lock,
+  LogOut,
+  MapPin,
+  Menu,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  TicketCheck,
+  Unlock,
+  UserRound,
+  Users,
+  X,
+} from 'lucide-react';
+import { findCycles } from './lib/matching';
+
+const navItems = [
+  { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
+  { id: 'events', label: 'Meetings & events', icon: CalendarDays },
+  { id: 'properties', label: 'Properties', icon: Building2 },
+  { id: 'offers', label: 'Exchange offers', icon: Handshake },
+  { id: 'zander', label: 'Zander board', icon: ClipboardCheck },
+  { id: 'admin', label: 'Administration', icon: ShieldCheck, admin: true },
+];
+
+const initialProperties = [
+  { id: 'p1', title: 'Riverside Office Center', type: 'Commercial', address: '145 Riverfront Ave, Greenville, SC', value: 1850000, debt: 620000, noi: 142000, size: '18,400 sq ft', zoning: 'C-2', status: 'Available' },
+  { id: 'p2', title: 'Oak Hill Apartments', type: 'Apartments', address: '88 Oak Hill Road, Anderson, SC', value: 1240000, debt: 410000, noi: 96800, size: '12 doors', zoning: 'R-M', status: 'Available' },
+  { id: 'p3', title: 'Highway 29 Development Land', type: 'Land · Commercial', address: '2200 Highway 29 N, Anderson, SC', value: 780000, debt: 0, noi: 0, size: '14.2 acres', zoning: 'C-3', status: 'Draft' },
+];
+
+const initialEvents = [
+  { id: 'e1', kind: 'Meeting', title: 'Upstate Exchange Meeting', date: 'August 14, 2026', time: '9:00 AM–1:00 PM', location: '100 South Main St, Anderson, SC', price: 45, capacity: 48, registered: 31, status: 'Open', contact: 'Marion Cole', phone: '(864) 555-0146' },
+  { id: 'e2', kind: 'Event', title: 'Fall Property Exchange Forum', date: 'September 22, 2026', time: '8:30 AM–4:00 PM', location: 'Greenville Convention Center', price: 125, capacity: 120, registered: 86, status: 'Open', contact: 'Helen Boyd', phone: '(864) 555-0189' },
+  { id: 'e3', kind: 'Meeting', title: 'July Exchange Roundtable', date: 'July 9, 2026', time: '10:00 AM–12:00 PM', location: 'Council Conference Room', price: 0, capacity: 30, registered: 28, status: 'Completed', contact: 'Marion Cole', phone: '(864) 555-0146' },
+];
+
+const startingBoard = [
+  { id: '1A', owner: 'Jordan Ellis', property: 'Riverside Office Center', value: 1850000, debt: 620000, boot: 50000, out: ['2A'] },
+  { id: '2A', owner: 'Terry Lawson', property: 'Lake Hartwell Townhomes', value: 1725000, debt: 540000, boot: 25000, out: ['1A'] },
+  { id: '3A', owner: 'Priya Shah', property: 'Clemson Retail Plaza', value: 2100000, debt: 900000, boot: 0, out: ['4A'] },
+  { id: '4A', owner: 'Michael Foster', property: 'West End Apartments', value: 1980000, debt: 710000, boot: 75000, out: ['3A'] },
+];
+
+const startingOffers = [
+  { id: 'o1', from: 'Jordan Ellis', to: 'Terry Lawson', offered: 'Riverside Office Center', requested: 'Lake Hartwell Townhomes', boot: 50000, status: 'Awaiting response', visible: '2 parties + admin' },
+  { id: 'o2', from: 'Priya Shah', to: 'Michael Foster', offered: 'Clemson Retail Plaza', requested: 'West End Apartments', boot: 75000, status: 'Countered', visible: '2 parties + admin' },
+];
+
+const registrations = [
+  { number: 1, name: 'Jordan Ellis', email: 'jordan@example.com', properties: '1A', payment: 'Paid', attendance: true },
+  { number: 2, name: 'Terry Lawson', email: 'terry@example.com', properties: '2A, 2B', payment: 'Paid', attendance: true },
+  { number: 3, name: 'Priya Shah', email: 'priya@example.com', properties: '3A', payment: 'Paid', attendance: false },
+  { number: 4, name: 'Michael Foster', email: 'michael@example.com', properties: '4A', payment: 'Comp', attendance: false },
+];
+
+const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
+
+function App() {
+  const [active, setActive] = useState('dashboard');
+  const [role, setRole] = useState('admin');
+  const [mobileNav, setMobileNav] = useState(false);
+  const [properties, setProperties] = useState(initialProperties);
+  const [events, setEvents] = useState(initialEvents);
+  const [offers, setOffers] = useState(startingOffers);
+  const [board, setBoard] = useState(startingBoard);
+  const [boardLocked, setBoardLocked] = useState(false);
+  const [matches, setMatches] = useState([]);
+  const [modal, setModal] = useState(null);
+  const [toast, setToast] = useState('');
+
+  const notify = (message) => {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 2600);
+  };
+
+  const selectPage = (id) => {
+    setActive(id);
+    setMobileNav(false);
+  };
+
+  const closeBoard = () => {
+    const cycles = findCycles(board);
+    setMatches(cycles);
+    setBoardLocked(true);
+    notify(`Zander closed · ${cycles.length} unique matches found`);
+  };
+
+  const content = {
+    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} />,
+    events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} />,
+    properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} />,
+    offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
+    zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
+    admin: <Admin events={events} setEvents={setEvents} />,
+  }[active];
+
+  return (
+    <div className="app-shell">
+      <aside className={`sidebar ${mobileNav ? 'open' : ''}`}>
+        <div className="brand">
+          <div className="brand-mark">W</div>
+          <div><strong>World Exchange</strong><span>Council</span></div>
+        </div>
+        <nav aria-label="Primary navigation">
+          {navItems.filter((item) => !item.admin || role === 'admin').map((item) => {
+            const Icon = item.icon;
+            return <button key={item.id} className={active === item.id ? 'active' : ''} onClick={() => selectPage(item.id)}><Icon size={19} /><span>{item.label}</span></button>;
+          })}
+        </nav>
+        <div className="sidebar-foot">
+          <div className="security-note"><ShieldCheck size={17} /><span>Private council workspace</span></div>
+          <button className="profile-card" onClick={() => notify('Profile settings opened')}>
+            <span className="avatar">JE</span>
+            <span><strong>Jordan Ellis</strong><small>{role === 'admin' ? 'Administrator' : 'Council member'}</small></span>
+            <ChevronDown size={16} />
+          </button>
+        </div>
+      </aside>
+
+      <main>
+        <header className="topbar">
+          <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu /></button>
+          <div className="topbar-title"><span>WEC member portal</span><strong>{navItems.find((item) => item.id === active)?.label}</strong></div>
+          <div className="topbar-actions">
+            <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && active === 'admin') setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>
+            <button className="icon-button" aria-label="Search"><Search size={19} /></button>
+            <button className="icon-button" aria-label="Sign out"><LogOut size={19} /></button>
+          </div>
+        </header>
+        <div className="page-content">{content}</div>
+      </main>
+
+      {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
+      {modal && <Modal type={modal} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} offers={offers} setOffers={setOffers} notify={notify} />}
+      {toast && <div className="toast"><Check size={18} />{toast}</div>}
+    </div>
+  );
+}
+
+function PageHeading({ eyebrow, title, copy, action }) {
+  return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
+}
+
+function Dashboard({ events, properties, offers, onNavigate }) {
+  const event = events[0];
+  return <>
+    <section className="welcome-panel">
+      <div><p className="eyebrow light">Sunday, July 20</p><h1>Good afternoon, Jordan.</h1><p>Your next exchange meeting is in 25 days. Two of your properties are ready to present.</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review registration <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
+      <div className="meeting-ticket"><span className="ticket-label">NEXT MEETING</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>#1</b><span>Properties</span><b>1A · 1B</b></div></div>
+    </section>
+
+    <section className="metric-grid">
+      <Metric icon={Building2} label="My properties" value={properties.length} note="2 available for exchange" tone="teal" />
+      <Metric icon={CalendarDays} label="Upcoming events" value="2" note="1 registration confirmed" tone="gold" />
+      <Metric icon={Handshake} label="Active offers" value={offers.length} note="1 awaiting your response" tone="blue" />
+      <Metric icon={CircleDollarSign} label="Listed equity" value={money(properties.reduce((sum, p) => sum + p.value - p.debt, 0))} note="Across active holdings" tone="green" />
+    </section>
+
+    <section className="dashboard-grid">
+      <div className="panel span-2">
+        <div className="panel-heading"><div><p className="eyebrow">Upcoming</p><h2>Meetings & events</h2></div><button className="text-button" onClick={() => onNavigate('events')}>View calendar <ArrowRight size={15} /></button></div>
+        <div className="event-list">{events.slice(0, 2).map((item) => <div className="event-row" key={item.id}><div className="date-tile"><b>{item.date.split(' ')[1].replace(',', '')}</b><span>{item.date.split(' ')[0].slice(0, 3)}</span></div><div className="event-main"><span className="tag">{item.kind}</span><h3>{item.title}</h3><p>{item.time} · {item.location}</p></div><div className="event-capacity"><small>{item.registered} of {item.capacity} registered</small><div className="progress"><i style={{ width: `${item.registered / item.capacity * 100}%` }} /></div></div><button className="icon-button small" onClick={() => onNavigate('events')}><ArrowRight size={17} /></button></div>)}</div>
+      </div>
+      <div className="panel quick-panel">
+        <div className="panel-heading"><div><p className="eyebrow">At a glance</p><h2>Exchange readiness</h2></div></div>
+        <div className="readiness"><div className="ring"><span>82%</span></div><div><strong>Nearly ready</strong><p>Complete one remaining item before the next meeting.</p></div></div>
+        <ul className="checklist"><li className="done"><Check /> Profile verified</li><li className="done"><Check /> Properties selected</li><li><span>3</span> Review incoming offer</li></ul>
+      </div>
+    </section>
+  </>;
+}
+
+function Metric({ icon: Icon, label, value, note, tone }) {
+  return <div className="metric-card"><span className={`metric-icon ${tone}`}><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><p>{note}</p></div></div>;
+}
+
+function Events({ events, setEvents, properties, role, setModal, notify }) {
+  const [filter, setFilter] = useState('Upcoming');
+  return <>
+    <PageHeading eyebrow="Council calendar" title="Meetings & events" copy="Register, select participating properties, and keep every exchange appointment in one place." action={role === 'admin' ? <button className="button primary" onClick={() => notify('New event form is ready for Supabase connection')}><Plus size={17} /> New event</button> : null} />
+    <div className="toolbar"><div className="segmented">{['Upcoming', 'Registered', 'Past'].map((item) => <button key={item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>{item}</button>)}</div><label className="search-field"><Search size={17} /><input aria-label="Search events" placeholder="Search events" /></label></div>
+    <div className="cards-list">{events.filter((event) => filter !== 'Past' ? event.status !== 'Completed' : event.status === 'Completed').map((event, index) => <article className="event-card" key={event.id}>
+      <div className="event-date"><span>{event.date.split(' ')[0].slice(0, 3).toUpperCase()}</span><strong>{event.date.split(' ')[1].replace(',', '')}</strong><small>2026</small></div>
+      <div className="event-details"><div><span className={`tag ${event.kind === 'Meeting' ? 'green' : ''}`}>{event.kind}</span>{index === 0 && <span className="tag gold">Registered · #1</span>}</div><h2>{event.title}</h2><p><CalendarDays size={16} /> {event.date} · {event.time}</p><p><MapPin size={16} /> {event.location}</p><div className="property-pills">{index === 0 && properties.slice(0, 2).map((property, i) => <span key={property.id}>{`1${String.fromCharCode(65 + i)}`} · {property.title}</span>)}</div></div>
+      <div className="event-side"><strong>{event.price ? money(event.price) : 'Free'}</strong><small>{event.capacity - event.registered} seats remain</small><div className="progress"><i style={{ width: `${event.registered / event.capacity * 100}%` }} /></div>{event.status !== 'Completed' && (index === 0 ? <button className="button secondary" onClick={() => { setEvents(events.map((e) => e.id === event.id ? { ...e, registered: Math.max(0, e.registered - 1) } : e)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal('register')}>Register & select properties</button>)}</div>
+    </article>)}</div>
+  </>;
+}
+
+function Properties({ properties, setProperties, setModal, notify }) {
+  const [query, setQuery] = useState('');
+  const shown = properties.filter((property) => `${property.title} ${property.address} ${property.type}`.toLowerCase().includes(query.toLowerCase()));
+  return <>
+    <PageHeading eyebrow="Portfolio" title="My properties" copy="Maintain your holdings and choose which properties to present at each council event." action={<button className="button primary" onClick={() => setModal('property')}><Plus size={17} /> Add property</button>} />
+    <div className="toolbar"><label className="search-field wide"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search properties" placeholder="Search by name, location, or type" /></label><button className="button secondary"><Settings size={16} /> Filters</button></div>
+    <div className="property-grid">{shown.map((property) => <article className="property-card" key={property.id}>
+      <div className="property-banner"><div className="building-shape"><Building2 /></div><span className={`status ${property.status === 'Available' ? 'success' : ''}`}>{property.status}</span></div>
+      <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p><div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta"><span>{property.size}</span><span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><div className="card-actions"><button className="button secondary" onClick={() => notify(`${property.title} opened for editing`)}>Edit details</button><button className="text-button">View record <ArrowRight size={15} /></button></div></div>
+    </article>)}</div>
+  </>;
+}
+
+function Offers({ offers, setOffers, setModal, notify }) {
+  return <>
+    <PageHeading eyebrow="Private negotiations" title="Exchange offers" copy="Offers are visible only to the exchange parties and council administrators." action={<button className="button primary" onClick={() => setModal('offer')}><Plus size={17} /> Initiate offer</button>} />
+    <div className="privacy-banner"><Lock size={20} /><div><strong>Party-only visibility</strong><p>Financial terms and boot details are protected from other council members.</p></div></div>
+    <div className="offer-list">{offers.map((offer) => <article className="offer-card" key={offer.id}>
+      <div className="offer-route"><div><span className="avatar small-avatar">{offer.from.split(' ').map((s) => s[0]).join('')}</span><small>OFFERED BY</small><strong>{offer.from}</strong></div><div className="route-line"><ArrowRight /></div><div><span className="avatar small-avatar pale">{offer.to.split(' ').map((s) => s[0]).join('')}</span><small>REQUESTED FROM</small><strong>{offer.to}</strong></div></div>
+      <div className="offer-assets"><div><small>Property offered</small><strong>{offer.offered}</strong></div><ArrowRight size={18} /><div><small>Property requested</small><strong>{offer.requested}</strong></div><div className="boot"><small>Proposed boot</small><strong>{money(offer.boot)}</strong></div></div>
+      <div className="offer-footer"><span className={`status ${offer.status === 'Countered' ? 'warning' : ''}`}>{offer.status}</span><span><Lock size={13} /> {offer.visible}</span><div>{offer.status === 'Awaiting response' && <><button className="button secondary" onClick={() => notify('Counteroffer started')}>Counter</button><button className="button primary" onClick={() => { setOffers(offers.map((o) => o.id === offer.id ? { ...o, status: 'Accepted' } : o)); notify('Offer accepted'); }}>Accept</button></>}</div></div>
+    </article>)}</div>
+  </>;
+}
+
+function ZanderBoard({ board, setBoard, locked, matches, role, onClose, onEdit }) {
+  const incoming = useMemo(() => {
+    const map = Object.fromEntries(board.map((entry) => [entry.id, []]));
+    board.forEach((entry) => entry.out.forEach((target) => map[target]?.push(entry.id)));
+    return map;
+  }, [board]);
+
+  const toggleOut = (source, target) => {
+    setBoard(board.map((entry) => entry.id !== source ? entry : { ...entry, out: entry.out.includes(target) ? entry.out.filter((id) => id !== target) : [...entry.out, target] }));
+  };
+
+  return <>
+    <PageHeading eyebrow="Upstate Exchange Meeting · August 14" title="Zander board" copy="Map property interests, balance offers with boot, and identify unique two- to four-way exchanges." action={role === 'admin' ? (locked ? <button className="button secondary" onClick={onEdit}><Unlock size={17} /> Edit Zander</button> : <button className="button primary" onClick={onClose}><Lock size={17} /> Close Zander</button>) : null} />
+    <div className={`board-status ${locked ? 'locked' : ''}`}><span><span className="pulse" />{locked ? 'Board closed and protected' : 'Live administrator workspace'}</span><div><b>{board.length}</b> properties <i /> <b>Maximum 4</b> properties per match</div></div>
+    <div className="zander-layout">
+      <section className="board-area">
+        <div className="board-grid">{board.map((entry) => <article className="zander-card" key={entry.id}>
+          <div className="zander-head"><span className="table-number">{entry.id}</span><div><small>{entry.owner}</small><strong>{entry.property}</strong></div><span className="status success">Active</span></div>
+          <div className="zander-finance"><div><small>Value</small><b>{money(entry.value)}</b></div><div><small>Debt</small><b>{money(entry.debt)}</b></div><div><small>Equity</small><b>{money(entry.value - entry.debt)}</b></div></div>
+          <div className="in-out-grid"><div><label>IN FROM</label><div className="relationship-pills">{incoming[entry.id]?.length ? incoming[entry.id].map((id) => <span key={id}>{id}</span>) : <em>None</em>}</div></div><div><label>OUT TO</label><div className="relationship-pills">{entry.out.length ? entry.out.map((id) => <span key={id}>{id}</span>) : <em>None</em>}</div></div></div>
+          {role === 'admin' && !locked && <div className="relationship-editor"><small>Toggle outgoing interest</small><div>{board.filter((item) => item.id !== entry.id).map((target) => <button key={target.id} className={entry.out.includes(target.id) ? 'selected' : ''} onClick={() => toggleOut(entry.id, target.id)}>{entry.out.includes(target.id) && <Check size={12} />}{target.id}</button>)}</div></div>}
+          <label className="boot-field"><span>Boot</span><span>$</span><input disabled={locked || role !== 'admin'} value={entry.boot} type="number" onChange={(e) => setBoard(board.map((item) => item.id === entry.id ? { ...item, boot: Number(e.target.value) } : item))} /></label>
+        </article>)}</div>
+      </section>
+      <aside className="match-panel">
+        <div className="match-heading"><span><Sparkles size={18} /></span><div><p className="eyebrow">Match report</p><h2>{locked ? `${matches.length} unique matches` : 'Ready to analyze'}</h2></div></div>
+        {!locked ? <div className="empty-matches"><RefreshCw /><p>Close the Zander to lock editing and generate the exchange report.</p></div> : matches.length ? <div className="matches">{matches.map((match, index) => <div className="match" key={match.join('-')}><div><span>{match.length}-WAY</span><b>Match {index + 1}</b></div><div className="cycle">{match.map((id, i) => <span key={id}><b>{id}</b>{i < match.length - 1 && <ArrowRight size={14} />}</span>)}<span><ArrowRight size={14} /><b>{match[0]}</b></span></div><small>Unique property set · reporting order normalized</small></div>)}</div> : <div className="empty-matches"><Search /><p>No complete two- to four-way cycles were found.</p></div>}
+        <div className="matching-rule"><FileText size={16} /><p><strong>Matching rule</strong>Eligibility is based only on complete In/Out cycles. Financial and property details do not restrict a match.</p></div>
+      </aside>
+    </div>
+  </>;
+}
+
+function Admin({ events, setEvents }) {
+  const [attendance, setAttendance] = useState(Object.fromEntries(registrations.map((r) => [r.number, r.attendance])));
+  const event = events[0];
+  return <>
+    <PageHeading eyebrow="Council operations" title="Administration" copy="Manage event capacity, registration status, attendance, payments, and confirmations." action={<button className="button primary"><Plus size={17} /> Add participant</button>} />
+    <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
+    <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">August 14 meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{registrations.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table></div></div>
+  </>;
+}
+
+function Modal({ type, onClose, properties, setProperties, offers, setOffers, notify }) {
+  const submit = (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    if (type === 'property') {
+      const value = Number(data.get('value')) || 0;
+      const debt = Number(data.get('debt')) || 0;
+      setProperties([...properties, { id: crypto.randomUUID(), title: data.get('title') || 'New property', type: data.get('type'), address: data.get('address') || 'Address pending', value, debt, noi: Number(data.get('noi')) || 0, size: data.get('size') || '—', zoning: data.get('zoning') || '—', status: 'Draft' }]);
+      notify('Property added to your portfolio');
+    } else if (type === 'offer') {
+      setOffers([...offers, { id: crypto.randomUUID(), from: 'Jordan Ellis', to: data.get('party'), offered: data.get('offered'), requested: data.get('requested'), boot: Number(data.get('boot')) || 0, status: 'Awaiting response', visible: '2 parties + admin' }]);
+      notify('Private exchange offer sent');
+    } else notify('Registration confirmed and email queued');
+    onClose();
+  };
+  return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={onClose}><X /></button>
+    {type === 'property' && <form onSubmit={submit}><p className="eyebrow">Portfolio record</p><h2>Add a property</h2><p>Equity is calculated automatically from value minus debt.</p><div className="form-grid"><label className="full">Property name<input name="title" required placeholder="e.g. Main Street Retail Center" /></label><label>Classification<select name="type"><option>Commercial</option><option>Apartments</option><option>Multifamily 2–4 units</option><option>Residential · SFH</option><option>Residential · Townhome</option><option>Residential · Condo</option><option>Land · Residential</option><option>Land · Commercial</option><option>Land · Unrestricted</option></select></label><label>Zoning<input name="zoning" placeholder="C-2" /></label><label className="full">Address<input name="address" required /></label><label>Market value<input name="value" type="number" required /></label><label>Debt<input name="debt" type="number" required /></label><label>NOI<input name="noi" type="number" /></label><label>Size / acreage / doors<input name="size" /></label></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Save property</button></div></form>}
+    {type === 'register' && <form onSubmit={submit}><p className="eyebrow">Fall Property Exchange Forum</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>$125</strong><small>Secure payment collection will open next.</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Continue to payment</button></div></form>}
+    {type === 'offer' && <form onSubmit={submit}><p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p><div className="form-grid"><label>Your property<select name="offered">{properties.map((property) => <option key={property.id}>{property.title}</option>)}</select></label><label>Other party<input name="party" required placeholder="Member name" /></label><label className="full">Requested property<input name="requested" required placeholder="Property shown at this event" /></label><label>Boot required<input name="boot" type="number" defaultValue="0" /></label></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Send private offer</button></div></form>}
+  </div></div>;
+}
+
+export default App;
