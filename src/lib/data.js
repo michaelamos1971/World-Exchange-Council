@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { expandEventOccurrences, recurrenceLabel } from './recurrence';
 
 export const toProperty = (row) => ({
   id: row.id,
@@ -46,6 +47,8 @@ export const toEvent = (row) => ({
   sourceName: row.source_name || '',
   sourceUrl: row.source_url || '',
   isExternal: Boolean(row.is_external),
+  recurrenceSeriesId: row.recurrence_series_id || null,
+  recurrenceLabel: recurrenceLabel(row.recurrence_frequency, row.recurrence_day_of_week, row.recurrence_week_of_month, row.recurrence_ends_on),
   raw: row,
 });
 
@@ -214,12 +217,15 @@ export async function updateProperty(propertyId, values) {
 }
 
 export async function createEvent(userId, values) {
-  const { data, error } = await supabase.from('events').insert({
+  const occurrences = expandEventOccurrences(values);
+  const recurrenceFrequency = values.recurrenceFrequency === 'none' ? null : values.recurrenceFrequency;
+  const recurrenceSeriesId = recurrenceFrequency ? crypto.randomUUID() : null;
+  const rows = occurrences.map((occurrence, index) => ({
     kind: values.kind,
     title: values.title,
     description: values.description || null,
-    starts_at: values.startsAt,
-    ends_at: values.endsAt,
+    starts_at: occurrence.startsAt,
+    ends_at: occurrence.endsAt,
     address_line_1: values.address,
     city: values.city,
     state: values.state,
@@ -231,10 +237,18 @@ export async function createEvent(userId, values) {
     contact_email: values.contactEmail,
     status: 'published',
     created_by: userId,
-  }).select('*').single();
+    recurrence_series_id: recurrenceSeriesId,
+    recurrence_frequency: recurrenceFrequency,
+    recurrence_day_of_week: recurrenceFrequency ? Number(values.recurrenceDayOfWeek) : null,
+    recurrence_week_of_month: recurrenceFrequency === 'monthly' ? Number(values.recurrenceWeekOfMonth) : null,
+    recurrence_ends_on: recurrenceFrequency ? values.recurrenceEndsOn : null,
+    recurrence_sequence: recurrenceFrequency ? index + 1 : null,
+  }));
+  const { data, error } = await supabase.from('events').insert(rows).select('*');
   if (error) throw error;
-  await supabase.from('zander_boards').insert({ event_id: data.id, created_by: userId });
-  return toEvent(data);
+  const { error: boardError } = await supabase.from('zander_boards').insert(data.map((event) => ({ event_id: event.id, created_by: userId })));
+  if (boardError) throw boardError;
+  return data.map(toEvent);
 }
 
 export async function createRegistration(userId, event) {

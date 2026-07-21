@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
 import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
+import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/recurrence';
 import { emptyPersonalPropertyServiceDraft, isPersonalPropertyServiceDraftComplete } from './lib/personalPropertyServices';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
@@ -40,7 +41,7 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -347,7 +348,7 @@ function Events({ events, setEvents, properties, role, setModal, notify, live })
       </div>
     </section>
     {selectedEvent ? <section className="calendar-detail" aria-live="polite">
-      <div className="calendar-detail-main"><div><span className={`tag ${selectedEvent.kind === 'Meeting' ? 'green' : ''}`}>{selectedEvent.kind}</span><span className="tag gold">{selectedEvent.status}</span></div><h2>{selectedEvent.title}</h2><p><CalendarDays size={16} /> {selectedEvent.date} · {selectedEvent.time}</p><p><MapPin size={16} /> {selectedEvent.location}</p>{selectedEvent.sourceUrl && <a className="event-source-link" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">Organizer details · {selectedEvent.sourceName}<ArrowRight size={13} /></a>}{!live && selectedEvent.id === events[0]?.id && <div className="property-pills">{properties.slice(0, 2).map((property, index) => <span key={property.id}>{`1${String.fromCharCode(65 + index)}`} · {property.title}</span>)}</div>}</div>
+      <div className="calendar-detail-main"><div><span className={`tag ${selectedEvent.kind === 'Meeting' ? 'green' : ''}`}>{selectedEvent.kind}</span><span className="tag gold">{selectedEvent.status}</span></div><h2>{selectedEvent.title}</h2><p><CalendarDays size={16} /> {selectedEvent.date} · {selectedEvent.time}</p><p><MapPin size={16} /> {selectedEvent.location}</p>{selectedEvent.recurrenceLabel && <p><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}{selectedEvent.sourceUrl && <a className="event-source-link" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">Organizer details · {selectedEvent.sourceName}<ArrowRight size={13} /></a>}{!live && selectedEvent.id === events[0]?.id && <div className="property-pills">{properties.slice(0, 2).map((property, index) => <span key={property.id}>{`1${String.fromCharCode(65 + index)}`} · {property.title}</span>)}</div>}</div>
       <div className="calendar-detail-action">{selectedEvent.isExternal ? <><strong>Organizer registration</strong><small>Confirm pricing, capacity, and attendance details with the organizer.</small>{selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer details</a>}</> : <><strong>{selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.capacity - selectedEvent.registered} seats remain</small>{selectedEvent.status !== 'Completed' && (!live && selectedEvent.id === events[0]?.id ? <button className="button secondary" onClick={() => { setEvents(events.map((event) => event.id === selectedEvent.id ? { ...event, registered: Math.max(0, event.registered - 1) } : event)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal({ type: 'register', event: selectedEvent })}>Register & select properties</button>)}</>}</div>
     </section> : <div className="calendar-empty"><CalendarDays size={28} /><h2>No events this month</h2><p>Use the arrows to review another month or create a new event.</p></div>}
   </>;
@@ -851,6 +852,10 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [recipientId, setRecipientId] = useState('');
   const [recipientProperties, setRecipientProperties] = useState([]);
   const [requestedPropertyId, setRequestedPropertyId] = useState('');
+  const [recurrenceFrequency, setRecurrenceFrequency] = useState('none');
+  const [recurrenceDayOfWeek, setRecurrenceDayOfWeek] = useState('1');
+  const [recurrenceWeekOfMonth, setRecurrenceWeekOfMonth] = useState('1');
+  const [eventStartsAt, setEventStartsAt] = useState('');
   const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
   const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
@@ -877,9 +882,40 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       setRequestedPropertyId(items[0]?.id || '');
     }
   }, [type, live, recipientId]);
+
+  const applyRecurrenceDefaults = (startValue) => {
+    if (!startValue) return;
+    const start = new Date(startValue);
+    if (Number.isNaN(start.getTime())) return;
+    setRecurrenceDayOfWeek(String(start.getDay()));
+    const nextWeek = new Date(start);
+    nextWeek.setDate(start.getDate() + 7);
+    setRecurrenceWeekOfMonth(nextWeek.getMonth() !== start.getMonth() ? '-1' : String(Math.min(4, Math.ceil(start.getDate() / 7))));
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    const eventValues = type === 'event' ? {
+      kind: data.get('kind'),
+      title: data.get('title'),
+      description: data.get('description'),
+      startsAt: data.get('startsAt'),
+      endsAt: data.get('endsAt'),
+      address: data.get('address'),
+      city: data.get('city'),
+      state: data.get('state'),
+      postalCode: data.get('postalCode'),
+      cost: Number(data.get('cost')) || 0,
+      capacity: Number(data.get('capacity')),
+      contactName: data.get('contactName'),
+      contactPhone: data.get('contactPhone'),
+      contactEmail: data.get('contactEmail'),
+      recurrenceFrequency: data.get('recurrenceFrequency') || 'none',
+      recurrenceDayOfWeek: data.get('recurrenceDayOfWeek'),
+      recurrenceWeekOfMonth: data.get('recurrenceWeekOfMonth'),
+      recurrenceEndsOn: data.get('recurrenceEndsOn'),
+    } : null;
     if (live) {
       setBusy(true);
       setError('');
@@ -894,9 +930,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           setProperties(selectedProperty ? properties.map((item) => item.id === property.id ? property : item) : [property, ...properties]);
           notify(selectedProperty ? 'Property changes saved' : 'Property saved to Supabase');
         } else if (type === 'event') {
-          const councilEvent = await createEvent(userId, { kind: data.get('kind'), title: data.get('title'), description: data.get('description'), startsAt: new Date(data.get('startsAt')).toISOString(), endsAt: new Date(data.get('endsAt')).toISOString(), address: data.get('address'), city: data.get('city'), state: data.get('state'), postalCode: data.get('postalCode'), cost: Number(data.get('cost')) || 0, capacity: Number(data.get('capacity')), contactName: data.get('contactName'), contactPhone: data.get('contactPhone'), contactEmail: data.get('contactEmail') });
-          setEvents([...events, councilEvent]);
-          notify('Council event published');
+          const councilEvents = await createEvent(userId, eventValues);
+          setEvents([...events, ...councilEvents].sort((first, second) => (eventDate(first)?.getTime() || 0) - (eventDate(second)?.getTime() || 0)));
+          notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
         } else if (type === 'register') {
           await createRegistration(userId, selectedEvent);
           setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + 1 } : item));
@@ -922,6 +958,41 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       const property = { ...(selectedProperty || {}), id: selectedProperty?.id || crypto.randomUUID(), title: data.get('title') || 'New property', description: data.get('description') || '', motivation: Number(data.get('motivation')), controlType: data.get('controlType'), type: data.get('type'), address: data.get('address') || 'Address pending', addressLine1: data.get('address') || 'Address pending', websiteUrl: normalizeWebsiteUrl(data.get('websiteUrl')), value, debt, noi: parseFormattedNumber(data.get('noi')), squareFeet: parseFormattedNumber(data.get('squareFeet')) || null, acreage: parseFormattedNumber(data.get('acreage')) || null, rent: parseFormattedNumber(data.get('rent')) || null, rentPeriod: data.get('rentPeriod'), bedrooms: isResidential ? Number(data.get('bedrooms')) || null : null, bathrooms: isResidential ? Number(data.get('bathrooms')) || null : null, loadingBayDoors: isCommercial ? Number(data.get('loadingBayDoors')) || null : null, rollUpDoors: isCommercial ? Number(data.get('rollUpDoors')) || null : null, tenantCount: isCommercial ? Number(data.get('tenantCount')) || null : null, size: '—', zoning: data.get('zoning') || '—', status: selectedProperty?.status || 'Draft' };
       setProperties(selectedProperty ? properties.map((item) => item.id === property.id ? property : item) : [...properties, property]);
       notify(selectedProperty ? 'Property changes saved' : 'Property added to your portfolio');
+    } else if (type === 'event') {
+      try {
+        const occurrences = expandEventOccurrences(eventValues);
+        const frequency = eventValues.recurrenceFrequency === 'none' ? null : eventValues.recurrenceFrequency;
+        const seriesId = frequency ? crypto.randomUUID() : null;
+        const councilEvents = occurrences.map((occurrence, index) => toEvent({
+          id: crypto.randomUUID(),
+          kind: eventValues.kind,
+          title: eventValues.title,
+          description: eventValues.description,
+          starts_at: occurrence.startsAt,
+          ends_at: occurrence.endsAt,
+          address_line_1: eventValues.address,
+          city: eventValues.city,
+          state: eventValues.state,
+          postal_code: eventValues.postalCode,
+          cost: eventValues.cost,
+          capacity: eventValues.capacity,
+          contact_name: eventValues.contactName,
+          contact_phone: eventValues.contactPhone,
+          contact_email: eventValues.contactEmail,
+          status: 'published',
+          recurrence_series_id: seriesId,
+          recurrence_frequency: frequency,
+          recurrence_day_of_week: frequency ? Number(eventValues.recurrenceDayOfWeek) : null,
+          recurrence_week_of_month: frequency === 'monthly' ? Number(eventValues.recurrenceWeekOfMonth) : null,
+          recurrence_ends_on: frequency ? eventValues.recurrenceEndsOn : null,
+          recurrence_sequence: frequency ? index + 1 : null,
+        }));
+        setEvents([...events, ...councilEvents].sort((first, second) => (eventDate(first)?.getTime() || 0) - (eventDate(second)?.getTime() || 0)));
+        notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
+      } catch (recurrenceError) {
+        setError(recurrenceError.message || 'Unable to create this recurring schedule.');
+        return;
+      }
     } else if (type === 'offer') {
       if (!offeredProperty || !requestedProperty || !recipientId) {
         setError('Select both parties and both properties before sending the offer.');
@@ -934,7 +1005,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     onClose();
   };
   return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={onClose}><X /></button>{error && <div className="modal-global-error">{error}</div>}
-    {type === 'event' && <form onSubmit={submit}><p className="eyebrow">Council calendar</p><h2>Create an event</h2><p>Meetings and events use the same registration workflow.</p><div className="form-grid"><label>Type<select name="kind"><option value="meeting">Meeting</option><option value="event">Event</option></select></label><label>Capacity<input name="capacity" type="number" min="1" required /></label><label className="full">Title<input name="title" required /></label><label>Starts<input name="startsAt" type="datetime-local" required /></label><label>Ends<input name="endsAt" type="datetime-local" required /></label><label className="full">Street address<input name="address" required /></label><label>City<input name="city" required /></label><label>State<input name="state" maxLength="2" defaultValue="SC" required /></label><label>Postal code<input name="postalCode" required /></label><label>Registration cost<input name="cost" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Contact name<input name="contactName" required /></label><label>Contact phone<input name="contactPhone" required /></label><label>Contact email<input name="contactEmail" type="email" required /></label><label className="full">Description<input name="description" /></label></div>{error && <div className="auth-message">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish event'}</button></div></form>}
+    {type === 'event' && <form onSubmit={submit}><p className="eyebrow">Council calendar</p><h2>Create an event</h2><p>Meetings and events use the same registration workflow. Recurring schedules create a separate registrable event for every occurrence.</p><div className="form-grid"><label>Type<select name="kind"><option value="meeting">Meeting</option><option value="event">Event</option></select></label><label>Capacity<input name="capacity" type="number" min="1" required /></label><label className="full">Title<input name="title" required /></label><label>Starts<input name="startsAt" type="datetime-local" value={eventStartsAt} onChange={(event) => { setEventStartsAt(event.target.value); applyRecurrenceDefaults(event.target.value); }} required /></label><label>Ends<input name="endsAt" type="datetime-local" required /></label><label className="full">Repeats<select name="recurrenceFrequency" value={recurrenceFrequency} onChange={(event) => { setRecurrenceFrequency(event.target.value); if (event.target.value !== 'none') applyRecurrenceDefaults(eventStartsAt); }}><option value="none">Does not repeat</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>{recurrenceFrequency !== 'none' && <><label>Day of week<select name="recurrenceDayOfWeek" value={recurrenceDayOfWeek} onChange={(event) => setRecurrenceDayOfWeek(event.target.value)}>{recurrenceDays.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}</select></label>{recurrenceFrequency === 'monthly' && <label>Week of month<select name="recurrenceWeekOfMonth" value={recurrenceWeekOfMonth} onChange={(event) => setRecurrenceWeekOfMonth(event.target.value)}>{recurrenceWeeks.map((week) => <option key={week.value} value={week.value}>{week.label}</option>)}</select></label>}<label className={recurrenceFrequency === 'weekly' ? '' : 'full'}>Repeat until<input name="recurrenceEndsOn" type="date" min={eventStartsAt.slice(0, 10)} required /></label><p className="field-note full">The first occurrence is the first matching schedule on or after Starts. Monthly schedules use both fields, such as the second Tuesday of each month.</p></>}<label className="full">Street address<input name="address" required /></label><label>City<input name="city" required /></label><label>State<input name="state" maxLength="2" defaultValue="SC" required /></label><label>Postal code<input name="postalCode" required /></label><label>Registration cost<input name="cost" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Contact name<input name="contactName" required /></label><label>Contact phone<input name="contactPhone" required /></label><label>Contact email<input name="contactEmail" type="email" required /></label><label className="full">Description<input name="description" /></label></div>{error && <div className="auth-message">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Publishing…' : recurrenceFrequency === 'none' ? 'Publish event' : 'Publish recurring events'}</button></div></form>}
     {type === 'property' && <form className="property-form" onSubmit={submit}>
       <p className="eyebrow">Portfolio record</p><h2>{selectedProperty ? 'Edit property' : 'Add a property'}</h2><p>Equity is calculated automatically from value minus debt.</p>
       <div className="form-grid">
