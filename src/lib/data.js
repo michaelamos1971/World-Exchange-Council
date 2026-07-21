@@ -277,3 +277,14 @@ export async function createCashPaperEntry(adminUserId, values) {
   if (error) throw error;
   return toCashPaperEntry(data);
 }
+
+export async function updateCashPaperEntry(entryId, values) {
+  const { data, error } = await supabase.from('cash_paper_entries').update({
+    user_id: values.userId,
+    amount: Number(values.amount),
+    instrument: values.instrument,
+    notes: values.notes?.trim() || null,
+  }).eq('id', entryId).select('id, user_id, amount, instrument, notes, user:profiles!cash_paper_entries_user_id_fkey(full_name)').single();
+  if (error) throw error;
+  return toCashPaperEntry(data);
+}

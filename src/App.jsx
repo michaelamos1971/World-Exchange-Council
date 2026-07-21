@@ -33,7 +33,7 @@ import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { createCashPaperEntry, createEvent, createExchangeProposal, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
+import { createCashPaperEntry, createEvent, createExchangeProposal, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateCashPaperEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -366,6 +366,9 @@ function CashAndPaper({ live, notify, adminUserId }) {
   const [draft, setDraft] = useState(emptyCashPaperDraft);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState(emptyCashPaperDraft);
+  const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
 
   useEffect(() => {
@@ -404,21 +407,64 @@ function CashAndPaper({ live, notify, adminUserId }) {
     if (trySave) saveDraft(nextDraft);
   };
 
+  const startEditing = (entry) => {
+    setError('');
+    setEditingId(entry.id);
+    setEditDraft({ userId: entry.userId, amount: String(entry.amount), instrument: entry.instrument, notes: entry.notes || '' });
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditDraft(emptyCashPaperDraft());
+  };
+
+  const saveEdit = async () => {
+    if (!isCashPaperDraftComplete(editDraft) || updating) {
+      if (!isCashPaperDraftComplete(editDraft)) setError('Choose a user, enter an amount greater than zero, and select Cash or Paper.');
+      return;
+    }
+    setUpdating(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === editDraft.userId);
+      const updatedEntry = live
+        ? await updateCashPaperEntry(editingId, editDraft)
+        : { id: editingId, userId: editDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(editDraft.amount), instrument: editDraft.instrument, notes: editDraft.notes.trim() };
+      setEntries((current) => current.map((entry) => entry.id === editingId ? updatedEntry : entry));
+      cancelEditing();
+      notify('Cash and Paper entry updated');
+    } catch (updateError) {
+      setError(updateError.message || 'Unable to update this cash or paper entry.');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   return <>
     <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy="Record the cash or paper each council member has available to support an exchange." />
     {error && <div className="error-banner"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
-          {entries.map((entry) => <tr key={entry.id}><td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td></tr>)}
+          {entries.map((entry) => editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Amount for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.amount} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, amount: event.target.value }))} /></label></td>
+            <td><select aria-label={`Cash or Paper for entry ${entry.id}`} value={editDraft.instrument} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, instrument: event.target.value }))}><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
+            <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
+            <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
+          </tr> : <tr key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td><button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button></td>
+          </tr>)}
           <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
-            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
-            <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
-            <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
+            <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving || editingId !== null} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
+            <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
+            <td><span className="new-row-id">Auto-save</span></td>
           </tr>
         </tbody>
       </table></div>
