@@ -28,7 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import { findCycles } from './lib/matching';
-import { createEvent, createProperty, createRegistration, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
+import { calculateOfferComparison } from './lib/offer';
+import { createEvent, createExchangeProposal, createProperty, createRegistration, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -415,8 +416,37 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [propertyType, setPropertyType] = useState(selectedProperty?.type || 'Commercial');
+  const [offerMembers, setOfferMembers] = useState(live ? [] : registrations.slice(1).map((registration) => ({ id: `demo-${registration.number}`, name: registration.name })));
+  const [offeredPropertyId, setOfferedPropertyId] = useState(properties[0]?.id || '');
+  const [recipientId, setRecipientId] = useState('');
+  const [recipientProperties, setRecipientProperties] = useState([]);
+  const [requestedPropertyId, setRequestedPropertyId] = useState('');
   const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
+  const offeredProperty = properties.find((property) => property.id === offeredPropertyId);
+  const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
+  const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredProperty, requestedProperty);
+
+  useEffect(() => {
+    if (type !== 'offer' || !live) return;
+    loadOfferMembers().then(setOfferMembers).catch((loadError) => setError(loadError.message || 'Unable to load council members.'));
+  }, [type, live]);
+
+  useEffect(() => {
+    if (type !== 'offer' || !recipientId) {
+      setRecipientProperties([]);
+      setRequestedPropertyId('');
+      return;
+    }
+    if (live) {
+      loadMemberProperties(recipientId).then((items) => { setRecipientProperties(items); setRequestedPropertyId(items[0]?.id || ''); }).catch((loadError) => setError(loadError.message || 'Unable to load this member’s properties.'));
+    } else {
+      const member = offerMembers.find((item) => item.id === recipientId);
+      const items = initialProperties.map((property, index) => ({ ...property, id: `${recipientId}-${index}`, title: `${member?.name || 'Member'} · ${property.title}` }));
+      setRecipientProperties(items);
+      setRequestedPropertyId(items[0]?.id || '');
+    }
+  }, [type, live, recipientId]);
   const submit = async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -442,7 +472,11 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + 1 } : item));
           notify(selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
         } else if (type === 'offer') {
-          throw new Error('Register participating properties for an event before initiating a live offer.');
+          if (!offeredProperty || !requestedProperty || !recipientId) throw new Error('Select both parties and both properties before sending the offer.');
+          await createExchangeProposal(userId, { recipientId, offeredPropertyId: offeredProperty.id, requestedPropertyId: requestedProperty.id, oursValue: offeredProperty.value, oursDebt: offeredProperty.debt, oursEquity, theirsValue: requestedProperty.value, theirsDebt: requestedProperty.debt, theirsEquity, boot: bootDifference, oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes') });
+          const recipient = offerMembers.find((member) => member.id === recipientId);
+          setOffers([...offers, { id: crypto.randomUUID(), from: 'You', to: recipient?.name || 'Other party', offered: offeredProperty.title, requested: requestedProperty.title, boot: bootDifference, status: 'Awaiting response', visible: '2 parties + admin' }]);
+          notify('Private exchange offer sent');
         }
         onClose();
         return;
@@ -459,7 +493,12 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       setProperties(selectedProperty ? properties.map((item) => item.id === property.id ? property : item) : [...properties, property]);
       notify(selectedProperty ? 'Property changes saved' : 'Property added to your portfolio');
     } else if (type === 'offer') {
-      setOffers([...offers, { id: crypto.randomUUID(), from: 'Jordan Ellis', to: data.get('party'), offered: data.get('offered'), requested: data.get('requested'), boot: Number(data.get('boot')) || 0, status: 'Awaiting response', visible: '2 parties + admin' }]);
+      if (!offeredProperty || !requestedProperty || !recipientId) {
+        setError('Select both parties and both properties before sending the offer.');
+        return;
+      }
+      const recipient = offerMembers.find((member) => member.id === recipientId);
+      setOffers([...offers, { id: crypto.randomUUID(), from: 'Jordan Ellis', to: recipient?.name || 'Other party', offered: offeredProperty.title, requested: requestedProperty.title, boot: bootDifference, status: 'Awaiting response', visible: '2 parties + admin' }]);
       notify('Private exchange offer sent');
     } else notify('Registration confirmed and email queued');
     onClose();
@@ -495,7 +534,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}
     {type === 'register' && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
-    {type === 'offer' && <form onSubmit={submit}><p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p><div className="form-grid"><label>Your property<select name="offered">{properties.map((property) => <option key={property.id}>{property.title}</option>)}</select></label><label>Other party<input name="party" required placeholder="Member name" /></label><label className="full">Requested property<input name="requested" required placeholder="Property shown at this event" /></label><label>Boot required<input name="boot" type="number" defaultValue="0" /></label></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Send private offer</button></div></form>}
+    {type === 'offer' && <form className="offer-builder" onSubmit={submit}><p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p><div className="form-grid"><label>Your property<select value={offeredPropertyId} onChange={(event) => setOfferedPropertyId(event.target.value)} required><option value="" disabled>Select your property</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label><label>Other party<select value={recipientId} onChange={(event) => setRecipientId(event.target.value)} required><option value="" disabled>Select a council member</option>{offerMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>{recipientId && <label className="full">Other party property<select value={requestedPropertyId} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}</div><div className="offer-comparison"><div className="offer-grid-heading" /><div className="offer-grid-heading">Ours</div><div className="offer-grid-heading">Theirs</div><span>Value</span><strong>{offeredProperty ? money(offeredProperty.value) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.value) : '—'}</strong><span>Debt</span><strong>{offeredProperty ? money(offeredProperty.debt) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.debt) : '—'}</strong><span>Equity</span><strong>{offeredProperty ? money(oursEquity) : '—'}</strong><strong>{requestedProperty ? money(theirsEquity) : '—'}</strong><span>Boot</span><strong>{offeredProperty && requestedProperty ? money(oursBoot) : '—'}</strong><strong>{offeredProperty && requestedProperty ? money(theirsBoot) : '—'}</strong><span>Notes</span><label><textarea name="oursNotes" aria-label="Notes about our property" placeholder="Add notes about our property" /></label><label><textarea name="theirsNotes" aria-label="Notes about their property" placeholder="Add notes about their property" /></label></div>{error && <div className="modal-global-error">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !offeredProperty || !requestedProperty}>{busy ? 'Sending…' : 'Send private offer'}</button></div></form>}
   </div></div>;
 }
 

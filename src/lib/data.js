@@ -109,6 +109,41 @@ export async function updateUserProfile(userId, values) {
   return { ...values, id: userId };
 }
 
+export async function loadOfferMembers() {
+  const { data, error } = await supabase.rpc('offer_member_directory');
+  if (error) throw error;
+  return (data || []).map((member) => ({ id: member.user_id, name: member.full_name }));
+}
+
+export async function loadMemberProperties(userId) {
+  const { data, error } = await supabase.rpc('offer_properties_for_member', { p_owner_id: userId });
+  if (error) throw error;
+  return (data || []).map((property) => ({
+    id: property.property_id,
+    title: property.title,
+    type: property.subtype,
+    value: Number(property.market_value),
+    debt: Number(property.debt),
+  }));
+}
+
+export async function createExchangeProposal(userId, values) {
+  const { data, error } = await supabase.from('property_exchange_offers').insert({
+    initiated_by: userId,
+    recipient_id: values.recipientId,
+    offered_property_id: values.offeredPropertyId,
+    requested_property_id: values.requestedPropertyId,
+    ours_value: values.oursValue,
+    ours_debt: values.oursDebt,
+    theirs_value: values.theirsValue,
+    theirs_debt: values.theirsDebt,
+    ours_notes: values.oursNotes || null,
+    theirs_notes: values.theirsNotes || null,
+  }).select('*').single();
+  if (error) throw error;
+  return data;
+}
+
 export async function createProperty(userId, values) {
   const { data, error } = await supabase.from('properties').insert({
     owner_id: userId,
