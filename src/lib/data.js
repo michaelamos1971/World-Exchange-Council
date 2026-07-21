@@ -15,6 +15,7 @@ export const toProperty = (row) => ({
   bedrooms: row.bedroom_count ? Number(row.bedroom_count) : null,
   bathrooms: row.bathroom_count ? Number(row.bathroom_count) : null,
   loadingBayDoors: row.loading_bay_door_count || null,
+  tenantCount: row.tenant_count || null,
   size: row.square_feet ? `${Number(row.square_feet).toLocaleString()} sq ft` : row.acreage ? `${row.acreage} acres` : row.unit_count ? `${row.unit_count} doors` : '—',
   zoning: row.zoning || '—',
   status: row.status === 'available' ? 'Available' : row.status === 'inactive' ? 'Inactive' : 'Draft',
