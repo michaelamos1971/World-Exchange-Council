@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { findCycles } from './lib/matching';
-import { calculateOfferComparison } from './lib/offer';
+import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { createEvent, createExchangeProposal, createProperty, createRegistration, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
@@ -449,17 +449,18 @@ function UserMaintenance({ live, notify }) {
 }
 
 function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId }) {
+  const offerableProperties = getOfferableProperties(properties, userId, live);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [propertyType, setPropertyType] = useState(selectedProperty?.type || 'Commercial');
   const [offerMembers, setOfferMembers] = useState(live ? [] : registrations.slice(1).map((registration) => ({ id: `demo-${registration.number}`, name: registration.name })));
-  const [offeredPropertyId, setOfferedPropertyId] = useState(properties[0]?.id || '');
+  const [offeredPropertyId, setOfferedPropertyId] = useState(offerableProperties[0]?.id || '');
   const [recipientId, setRecipientId] = useState('');
   const [recipientProperties, setRecipientProperties] = useState([]);
   const [requestedPropertyId, setRequestedPropertyId] = useState('');
   const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
-  const offeredProperty = properties.find((property) => property.id === offeredPropertyId);
+  const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
   const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
   const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredProperty, requestedProperty);
 
@@ -571,7 +572,17 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}
     {type === 'register' && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
-    {type === 'offer' && <form className="offer-builder" onSubmit={submit}><p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p><div className="form-grid"><label>Your property<select value={offeredPropertyId} onChange={(event) => setOfferedPropertyId(event.target.value)} required><option value="" disabled>Select your property</option>{properties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label><label>Other party<select value={recipientId} onChange={(event) => setRecipientId(event.target.value)} required><option value="" disabled>Select a council member</option>{offerMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>{recipientId && <label className="full">Other party property<select value={requestedPropertyId} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}</div><div className="offer-comparison"><div className="offer-grid-heading" /><div className="offer-grid-heading">Ours</div><div className="offer-grid-heading">Theirs</div><span>Value</span><strong>{offeredProperty ? money(offeredProperty.value) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.value) : '—'}</strong><span>Debt</span><strong>{offeredProperty ? money(offeredProperty.debt) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.debt) : '—'}</strong><span>Equity</span><strong>{offeredProperty ? money(oursEquity) : '—'}</strong><strong>{requestedProperty ? money(theirsEquity) : '—'}</strong><span>Boot</span><strong>{offeredProperty && requestedProperty ? money(oursBoot) : '—'}</strong><strong>{offeredProperty && requestedProperty ? money(theirsBoot) : '—'}</strong><span>Notes</span><label><textarea name="oursNotes" aria-label="Notes about our property" placeholder="Add notes about our property" /></label><label><textarea name="theirsNotes" aria-label="Notes about their property" placeholder="Add notes about their property" /></label></div>{error && <div className="modal-global-error">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !offeredProperty || !requestedProperty}>{busy ? 'Sending…' : 'Send private offer'}</button></div></form>}
+    {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
+      <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
+      <div className="form-grid">
+        <label>Your property<select value={offeredPropertyId} onChange={(event) => setOfferedPropertyId(event.target.value)} required disabled={!offerableProperties.length}><option value="" disabled>{offerableProperties.length ? 'Select your property' : 'No properties registered to your account'}</option>{offerableProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>
+        <label>Other party<select value={recipientId} onChange={(event) => setRecipientId(event.target.value)} required><option value="" disabled>Select a council member</option>{offerMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>
+        {recipientId && <label className="full">Other party property<select value={requestedPropertyId} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}
+      </div>
+      <div className="offer-comparison"><div className="offer-grid-heading" /><div className="offer-grid-heading">Ours</div><div className="offer-grid-heading">Theirs</div><span>Value</span><strong>{offeredProperty ? money(offeredProperty.value) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.value) : '—'}</strong><span>Debt</span><strong>{offeredProperty ? money(offeredProperty.debt) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.debt) : '—'}</strong><span>Equity</span><strong>{offeredProperty ? money(oursEquity) : '—'}</strong><strong>{requestedProperty ? money(theirsEquity) : '—'}</strong><span>Boot</span><strong>{offeredProperty && requestedProperty ? money(oursBoot) : '—'}</strong><strong>{offeredProperty && requestedProperty ? money(theirsBoot) : '—'}</strong><span>Notes</span><label><textarea name="oursNotes" aria-label="Notes about our property" placeholder="Add notes about our property" /></label><label><textarea name="theirsNotes" aria-label="Notes about their property" placeholder="Add notes about their property" /></label></div>
+      {error && <div className="modal-global-error">{error}</div>}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !offeredProperty || !requestedProperty}>{busy ? 'Sending…' : 'Send private offer'}</button></div>
+    </form>}
   </div></div>;
 }
 

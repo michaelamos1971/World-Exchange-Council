@@ -10,3 +10,8 @@ export function calculateOfferComparison(ours, theirs) {
     theirsBoot: ours && theirs && theirsEquity < oursEquity ? boot : 0,
   };
 }
+
+export function getOfferableProperties(properties, userId, live) {
+  if (!live) return properties;
+  return properties.filter((property) => property.ownerId === userId);
+}
