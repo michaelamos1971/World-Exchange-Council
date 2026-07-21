@@ -35,6 +35,7 @@ import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
+import { applyPropertyToZanderEntry } from './lib/zander';
 import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -63,6 +64,7 @@ const initialEvents = [
 
 const createZanderEntry = (number) => ({
   id: String(number),
+  propertyId: '',
   value: '',
   debt: '',
   boot: '',
@@ -173,7 +175,7 @@ function App() {
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
     'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
-    zander: <ZanderBoard board={board} setBoard={setBoard} role={role} notify={notify} />,
+    zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} role={role} notify={notify} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
 
@@ -583,7 +585,7 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
   </>;
 }
 
-function ZanderBoard({ board, setBoard, role, notify }) {
+function ZanderBoard({ board, setBoard, properties, role, notify }) {
   const [phase, setPhase] = useState('adding');
   const [matches, setMatches] = useState([]);
   const canEdit = role === 'admin' && phase !== 'locked';
@@ -592,6 +594,10 @@ function ZanderBoard({ board, setBoard, role, notify }) {
   const updateFinance = (entryId, field, value) => {
     const cleaned = value.replace(/[^0-9.]/g, '');
     setBoard((current) => current.map((entry) => entry.id === entryId ? { ...entry, [field]: cleaned } : entry));
+  };
+
+  const selectProperty = (entryId, propertyId) => {
+    setBoard((current) => current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, properties) : entry));
   };
 
   const updateRelationship = (entryId, direction, index, value) => {
@@ -672,7 +678,17 @@ function ZanderBoard({ board, setBoard, role, notify }) {
           const rowCount = Math.max(4, entry.in.length, entry.out.length);
           const equity = (Number(entry.value) || 0) - (Number(entry.debt) || 0);
           return <article className="zander-table-card" style={cardPosition(entry)} key={entry.id}>
-            <div className="zander-table-header"><strong>IN</strong><span aria-label={`Table number ${entry.id}`}>{entry.id}</span><strong>OUT</strong></div>
+            <div className="zander-table-header">
+              <strong>IN</strong>
+              <div className="zander-table-property">
+                <span className="zander-table-number" aria-label={`Table number ${entry.id}`}>{entry.id}</span>
+                <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !properties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
+                  <option value="">{properties.length ? 'Select registered property' : 'No registered properties'}</option>
+                  {properties.map((property) => <option key={property.id} value={property.id}>{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}</option>)}
+                </select>
+              </div>
+              <strong>OUT</strong>
+            </div>
             <div className="zander-table-body">
               {Array.from({ length: rowCount }, (_, index) => {
                 const financeFields = [
