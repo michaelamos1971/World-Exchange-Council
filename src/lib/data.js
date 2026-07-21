@@ -1,0 +1,121 @@
+import { supabase } from './supabase';
+
+export const toProperty = (row) => ({
+  id: row.id,
+  title: row.title,
+  type: row.subtype || row.category,
+  address: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
+  value: Number(row.market_value),
+  debt: Number(row.debt),
+  noi: Number(row.noi || 0),
+  size: row.square_feet ? `${Number(row.square_feet).toLocaleString()} sq ft` : row.acreage ? `${row.acreage} acres` : row.unit_count ? `${row.unit_count} doors` : '—',
+  zoning: row.zoning || '—',
+  status: row.status === 'available' ? 'Available' : row.status === 'inactive' ? 'Inactive' : 'Draft',
+});
+
+export const toEvent = (row) => ({
+  id: row.id,
+  kind: row.kind === 'meeting' ? 'Meeting' : 'Event',
+  title: row.title,
+  date: new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(new Date(row.starts_at)),
+  time: new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(new Date(row.starts_at)),
+  location: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
+  price: Number(row.cost),
+  capacity: row.capacity,
+  registered: row.registration_count || 0,
+  status: row.status === 'completed' ? 'Completed' : row.status === 'cancelled' ? 'Cancelled' : 'Open',
+  contact: row.contact_name,
+  phone: row.contact_phone,
+  raw: row,
+});
+
+export async function loadWorkspace(userId) {
+  const [profileResult, roleResult, propertyResult, eventResult, registrationResult] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
+    supabase.from('user_roles').select('role').eq('user_id', userId).maybeSingle(),
+    supabase.from('properties').select('*').order('created_at', { ascending: false }),
+    supabase.from('events').select('*').order('starts_at', { ascending: true }),
+    supabase.from('event_registrations').select('*').eq('user_id', userId),
+  ]);
+
+  const error = [profileResult, roleResult, propertyResult, eventResult, registrationResult].find((result) => result.error)?.error;
+  if (error) throw error;
+
+  const registrationCounts = (registrationResult.data || []).reduce((counts, registration) => {
+    counts[registration.event_id] = (counts[registration.event_id] || 0) + 1;
+    return counts;
+  }, {});
+
+  return {
+    profile: profileResult.data,
+    role: roleResult.data?.role || 'member',
+    properties: (propertyResult.data || []).map(toProperty),
+    events: (eventResult.data || []).map((event) => toEvent({ ...event, registration_count: registrationCounts[event.id] || 0 })),
+    registrations: registrationResult.data || [],
+  };
+}
+
+export async function createProperty(userId, values) {
+  const { data, error } = await supabase.from('properties').insert({
+    owner_id: userId,
+    title: values.title,
+    category: values.category,
+    subtype: values.subtype,
+    market_value: values.value,
+    debt: values.debt,
+    noi: values.noi || null,
+    square_feet: values.squareFeet || null,
+    acreage: values.acreage || null,
+    unit_count: values.unitCount || null,
+    loading_bay_door_count: values.loadingBayDoors || null,
+    tenant_count: values.tenantCount || null,
+    description: values.description || null,
+    address_line_1: values.address,
+    city: values.city,
+    state: values.state,
+    postal_code: values.postalCode,
+    zoning: values.zoning || null,
+    status: 'draft',
+  }).select('*').single();
+  if (error) throw error;
+  return toProperty(data);
+}
+
+export async function createEvent(userId, values) {
+  const { data, error } = await supabase.from('events').insert({
+    kind: values.kind,
+    title: values.title,
+    description: values.description || null,
+    starts_at: values.startsAt,
+    ends_at: values.endsAt,
+    address_line_1: values.address,
+    city: values.city,
+    state: values.state,
+    postal_code: values.postalCode,
+    cost: values.cost,
+    capacity: values.capacity,
+    contact_name: values.contactName,
+    contact_phone: values.contactPhone,
+    contact_email: values.contactEmail,
+    status: 'published',
+    created_by: userId,
+  }).select('*').single();
+  if (error) throw error;
+  await supabase.from('zander_boards').insert({ event_id: data.id, created_by: userId });
+  return toEvent(data);
+}
+
+export async function createRegistration(userId, event) {
+  const paid = Number(event.price) > 0;
+  const { data, error } = await supabase.from('event_registrations').insert({
+    event_id: event.id,
+    user_id: userId,
+    status: paid ? 'pending_payment' : 'registered',
+    amount_due: event.price,
+    amount_paid: 0,
+    registered_at: paid ? null : new Date().toISOString(),
+  }).select('*').single();
+  if (error) throw error;
+  return data;
+}
+

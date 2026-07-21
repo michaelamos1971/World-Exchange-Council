@@ -13,6 +13,8 @@ A dedicated web application for council members, properties, meetings and events
 - Unique two-, three-, and four-way cycle detection
 - Supabase PostgreSQL schema and Row Level Security policies
 - Responsive desktop, tablet, and mobile interface
+- Live Supabase email/password authentication
+- Live property, event, and registration records
 
 The initial interface uses realistic demonstration data so the complete workflow can be evaluated before connecting production records.
 
@@ -20,7 +22,7 @@ The initial interface uses realistic demonstration data so the complete workflow
 
 1. Copy `.env.example` to `.env`.
 2. Add the Project URL and publishable key for the dedicated World Exchange Council Supabase project.
-3. Apply `supabase/migrations/0001_initial_schema.sql` through the Supabase SQL editor or CLI.
+3. Apply the SQL files in `supabase/migrations` in numeric order through the Supabase SQL editor or CLI.
 4. Install dependencies and run `npm run dev`.
 
 ## Architecture notes
@@ -30,6 +32,7 @@ The initial interface uses realistic demonstration data so the complete workflow
 - Payment records store provider references and statuses, never card details.
 - Email delivery should be handled by a server-side function consuming `email_outbox`.
 - Participant numbers should be assigned transactionally after free registration or successful payment and should never be reused within an event.
+- The first account created after migration `0002` becomes the initial administrator; later accounts are members.
 - Event property snapshots preserve what attendees saw during a meeting, even if an owner later edits the underlying property.
 - Exchange offers are restricted to their parties and administrators.
 - A closed Zander board should be versioned before it is reopened.

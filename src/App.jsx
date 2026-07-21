@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   BadgeDollarSign,
@@ -28,6 +28,8 @@ import {
   X,
 } from 'lucide-react';
 import { findCycles } from './lib/matching';
+import { createEvent, createProperty, createRegistration, loadWorkspace } from './lib/data';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
   { id: 'dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -73,16 +75,39 @@ const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', cur
 
 function App() {
   const [active, setActive] = useState('dashboard');
-  const [role, setRole] = useState('admin');
+  const [role, setRole] = useState(isSupabaseConfigured ? 'member' : 'admin');
   const [mobileNav, setMobileNav] = useState(false);
-  const [properties, setProperties] = useState(initialProperties);
-  const [events, setEvents] = useState(initialEvents);
-  const [offers, setOffers] = useState(startingOffers);
-  const [board, setBoard] = useState(startingBoard);
+  const [properties, setProperties] = useState(isSupabaseConfigured ? [] : initialProperties);
+  const [events, setEvents] = useState(isSupabaseConfigured ? [] : initialEvents);
+  const [offers, setOffers] = useState(isSupabaseConfigured ? [] : startingOffers);
+  const [board, setBoard] = useState(isSupabaseConfigured ? [] : startingBoard);
   const [boardLocked, setBoardLocked] = useState(false);
   const [matches, setMatches] = useState([]);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
+  const [session, setSession] = useState(isSupabaseConfigured ? undefined : { user: { id: 'demo', email: 'jordan@example.com' } });
+  const [profileName, setProfileName] = useState(isSupabaseConfigured ? '' : 'Jordan Ellis');
+  const [dataError, setDataError] = useState('');
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return undefined;
+    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => setSession(nextSession));
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !session?.user) return;
+    setDataError('');
+    loadWorkspace(session.user.id)
+      .then((workspace) => {
+        setProfileName(workspace.profile?.full_name || session.user.email?.split('@')[0] || 'Council member');
+        setRole(workspace.role);
+        setProperties(workspace.properties);
+        setEvents(workspace.events);
+      })
+      .catch((error) => setDataError(error.message || 'Unable to load the council workspace.'));
+  }, [session]);
 
   const notify = (message) => {
     setToast(message);
@@ -102,13 +127,16 @@ function App() {
   };
 
   const content = {
-    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} />,
-    events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} />,
+    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} profileName={profileName} />,
+    events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
     admin: <Admin events={events} setEvents={setEvents} />,
   }[active];
+
+  if (session === undefined) return <LoadingScreen />;
+  if (!session) return <AuthScreen />;
 
   return (
     <div className="app-shell">
@@ -126,8 +154,8 @@ function App() {
         <div className="sidebar-foot">
           <div className="security-note"><ShieldCheck size={17} /><span>Private council workspace</span></div>
           <button className="profile-card" onClick={() => notify('Profile settings opened')}>
-            <span className="avatar">JE</span>
-            <span><strong>Jordan Ellis</strong><small>{role === 'admin' ? 'Administrator' : 'Council member'}</small></span>
+            <span className="avatar">{profileName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+            <span><strong>{profileName}</strong><small>{role === 'admin' ? 'Administrator' : 'Council member'}</small></span>
             <ChevronDown size={16} />
           </button>
         </div>
@@ -138,37 +166,71 @@ function App() {
           <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu /></button>
           <div className="topbar-title"><span>WEC member portal</span><strong>{navItems.find((item) => item.id === active)?.label}</strong></div>
           <div className="topbar-actions">
-            <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && active === 'admin') setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>
+            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && active === 'admin') setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
             <button className="icon-button" aria-label="Search"><Search size={19} /></button>
-            <button className="icon-button" aria-label="Sign out"><LogOut size={19} /></button>
+            <button className="icon-button" aria-label="Sign out" onClick={() => isSupabaseConfigured && supabase.auth.signOut()}><LogOut size={19} /></button>
           </div>
         </header>
-        <div className="page-content">{content}</div>
+        <div className="page-content">{dataError && <div className="error-banner"><strong>Database connection needs attention.</strong><span>{dataError}</span></div>}{content}</div>
       </main>
 
       {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-      {modal && <Modal type={modal} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} offers={offers} setOffers={setOffers} notify={notify} />}
+      {modal && <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' ? modal.event : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} />}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
+}
+
+function LoadingScreen() {
+  return <div className="auth-page"><div className="auth-brand"><div className="brand-mark">W</div><div><strong>World Exchange</strong><span>Council</span></div></div><div className="auth-loading"><RefreshCw className="spin" /><p>Opening your council workspace…</p></div></div>;
+}
+
+function AuthScreen() {
+  const [mode, setMode] = useState('signin');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    setMessage('');
+    const values = new FormData(event.currentTarget);
+    const email = values.get('email');
+    const password = values.get('password');
+    const result = mode === 'signin'
+      ? await supabase.auth.signInWithPassword({ email, password })
+      : await supabase.auth.signUp({ email, password, options: { data: { full_name: values.get('fullName') } } });
+    if (result.error) setMessage(result.error.message);
+    else if (mode === 'signup' && !result.data.session) setMessage('Account created. Check your email to confirm your address, then sign in.');
+    setBusy(false);
+  };
+
+  return <div className="auth-page">
+    <div className="auth-brand"><div className="brand-mark">W</div><div><strong>World Exchange</strong><span>Council</span></div></div>
+    <section className="auth-card"><p className="eyebrow">Private member portal</p><h1>{mode === 'signin' ? 'Welcome back.' : 'Join the council portal.'}</h1><p>{mode === 'signin' ? 'Sign in to manage properties, events, and exchange activity.' : 'Create your secure account. The first account becomes the initial administrator.'}</p>
+      <form onSubmit={submit}>{mode === 'signup' && <label>Full name<input name="fullName" required autoComplete="name" /></label>}<label>Email address<input name="email" type="email" required autoComplete="email" /></label><label>Password<input name="password" type="password" minLength="8" required autoComplete={mode === 'signin' ? 'current-password' : 'new-password'} /></label>{message && <div className={message.startsWith('Account created') ? 'auth-message success' : 'auth-message'}>{message}</div>}<button className="button primary" disabled={busy}>{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in securely' : 'Create account'}</button></form>
+      <button className="auth-switch" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setMessage(''); }}>{mode === 'signin' ? 'New member? Create an account' : 'Already registered? Sign in'}</button>
+    </section>
+    <p className="auth-foot"><ShieldCheck size={15} /> Protected by Supabase authentication and database access policies</p>
+  </div>;
 }
 
 function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
 }
 
-function Dashboard({ events, properties, offers, onNavigate }) {
-  const event = events[0];
+function Dashboard({ events, properties, offers, onNavigate, profileName }) {
+  const event = events[0] || { date: 'No date scheduled', title: 'Create the first council event', location: 'Location pending' };
   return <>
     <section className="welcome-panel">
-      <div><p className="eyebrow light">Sunday, July 20</p><h1>Good afternoon, Jordan.</h1><p>Your next exchange meeting is in 25 days. Two of your properties are ready to present.</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review registration <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
+      <div><p className="eyebrow light">Council workspace</p><h1>Welcome, {profileName?.split(' ')[0] || 'member'}.</h1><p>{events.length ? 'Your upcoming exchange activity and property portfolio are ready to review.' : 'Your secure workspace is connected. Create the first event or add a property to get started.'}</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review events <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
       <div className="meeting-ticket"><span className="ticket-label">NEXT MEETING</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>#1</b><span>Properties</span><b>1A · 1B</b></div></div>
     </section>
 
     <section className="metric-grid">
-      <Metric icon={Building2} label="My properties" value={properties.length} note="2 available for exchange" tone="teal" />
-      <Metric icon={CalendarDays} label="Upcoming events" value="2" note="1 registration confirmed" tone="gold" />
-      <Metric icon={Handshake} label="Active offers" value={offers.length} note="1 awaiting your response" tone="blue" />
+      <Metric icon={Building2} label="My properties" value={properties.length} note={`${properties.filter((property) => property.status === 'Available').length} available for exchange`} tone="teal" />
+      <Metric icon={CalendarDays} label="Upcoming events" value={events.filter((eventItem) => eventItem.status === 'Open').length} note="Live council calendar" tone="gold" />
+      <Metric icon={Handshake} label="Active offers" value={offers.length} note="Private party-only records" tone="blue" />
       <Metric icon={CircleDollarSign} label="Listed equity" value={money(properties.reduce((sum, p) => sum + p.value - p.debt, 0))} note="Across active holdings" tone="green" />
     </section>
 
@@ -190,15 +252,15 @@ function Metric({ icon: Icon, label, value, note, tone }) {
   return <div className="metric-card"><span className={`metric-icon ${tone}`}><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><p>{note}</p></div></div>;
 }
 
-function Events({ events, setEvents, properties, role, setModal, notify }) {
+function Events({ events, setEvents, properties, role, setModal, notify, live }) {
   const [filter, setFilter] = useState('Upcoming');
   return <>
-    <PageHeading eyebrow="Council calendar" title="Meetings & events" copy="Register, select participating properties, and keep every exchange appointment in one place." action={role === 'admin' ? <button className="button primary" onClick={() => notify('New event form is ready for Supabase connection')}><Plus size={17} /> New event</button> : null} />
+    <PageHeading eyebrow="Council calendar" title="Meetings & events" copy="Register, select participating properties, and keep every exchange appointment in one place." action={role === 'admin' ? <button className="button primary" onClick={() => setModal('event')}><Plus size={17} /> New event</button> : null} />
     <div className="toolbar"><div className="segmented">{['Upcoming', 'Registered', 'Past'].map((item) => <button key={item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>{item}</button>)}</div><label className="search-field"><Search size={17} /><input aria-label="Search events" placeholder="Search events" /></label></div>
     <div className="cards-list">{events.filter((event) => filter !== 'Past' ? event.status !== 'Completed' : event.status === 'Completed').map((event, index) => <article className="event-card" key={event.id}>
       <div className="event-date"><span>{event.date.split(' ')[0].slice(0, 3).toUpperCase()}</span><strong>{event.date.split(' ')[1].replace(',', '')}</strong><small>2026</small></div>
       <div className="event-details"><div><span className={`tag ${event.kind === 'Meeting' ? 'green' : ''}`}>{event.kind}</span>{index === 0 && <span className="tag gold">Registered · #1</span>}</div><h2>{event.title}</h2><p><CalendarDays size={16} /> {event.date} · {event.time}</p><p><MapPin size={16} /> {event.location}</p><div className="property-pills">{index === 0 && properties.slice(0, 2).map((property, i) => <span key={property.id}>{`1${String.fromCharCode(65 + i)}`} · {property.title}</span>)}</div></div>
-      <div className="event-side"><strong>{event.price ? money(event.price) : 'Free'}</strong><small>{event.capacity - event.registered} seats remain</small><div className="progress"><i style={{ width: `${event.registered / event.capacity * 100}%` }} /></div>{event.status !== 'Completed' && (index === 0 ? <button className="button secondary" onClick={() => { setEvents(events.map((e) => e.id === event.id ? { ...e, registered: Math.max(0, e.registered - 1) } : e)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal('register')}>Register & select properties</button>)}</div>
+      <div className="event-side"><strong>{event.price ? money(event.price) : 'Free'}</strong><small>{event.capacity - event.registered} seats remain</small><div className="progress"><i style={{ width: `${event.registered / event.capacity * 100}%` }} /></div>{event.status !== 'Completed' && (!live && index === 0 ? <button className="button secondary" onClick={() => { setEvents(events.map((e) => e.id === event.id ? { ...e, registered: Math.max(0, e.registered - 1) } : e)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal({ type: 'register', event })}>Register & select properties</button>)}</div>
     </article>)}</div>
   </>;
 }
@@ -263,7 +325,7 @@ function ZanderBoard({ board, setBoard, locked, matches, role, onClose, onEdit }
 
 function Admin({ events, setEvents }) {
   const [attendance, setAttendance] = useState(Object.fromEntries(registrations.map((r) => [r.number, r.attendance])));
-  const event = events[0];
+  const event = events[0] || { id: 'none', registered: 0, capacity: 1, price: 0 };
   return <>
     <PageHeading eyebrow="Council operations" title="Administration" copy="Manage event capacity, registration status, attendance, payments, and confirmations." action={<button className="button primary"><Plus size={17} /> Add participant</button>} />
     <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
@@ -271,10 +333,41 @@ function Admin({ events, setEvents }) {
   </>;
 }
 
-function Modal({ type, onClose, properties, setProperties, offers, setOffers, notify }) {
-  const submit = (event) => {
+function Modal({ type, selectedEvent, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
+    if (live) {
+      setBusy(true);
+      setError('');
+      try {
+        if (type === 'property') {
+          const typeName = data.get('type');
+          const category = typeName.startsWith('Land') ? 'Land' : typeName.startsWith('Residential') || typeName === 'Apartments' || typeName.startsWith('Multifamily') ? 'Residential' : 'Commercial';
+          const property = await createProperty(userId, { title: data.get('title'), category, subtype: typeName, address: data.get('address'), city: 'Pending', state: 'SC', postalCode: '00000', value: Number(data.get('value')) || 0, debt: Number(data.get('debt')) || 0, noi: Number(data.get('noi')) || 0, zoning: data.get('zoning') });
+          setProperties([property, ...properties]);
+          notify('Property saved to Supabase');
+        } else if (type === 'event') {
+          const councilEvent = await createEvent(userId, { kind: data.get('kind'), title: data.get('title'), description: data.get('description'), startsAt: new Date(data.get('startsAt')).toISOString(), endsAt: new Date(data.get('endsAt')).toISOString(), address: data.get('address'), city: data.get('city'), state: data.get('state'), postalCode: data.get('postalCode'), cost: Number(data.get('cost')) || 0, capacity: Number(data.get('capacity')), contactName: data.get('contactName'), contactPhone: data.get('contactPhone'), contactEmail: data.get('contactEmail') });
+          setEvents([...events, councilEvent]);
+          notify('Council event published');
+        } else if (type === 'register') {
+          await createRegistration(userId, selectedEvent);
+          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + 1 } : item));
+          notify(selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
+        } else if (type === 'offer') {
+          throw new Error('Register participating properties for an event before initiating a live offer.');
+        }
+        onClose();
+        return;
+      } catch (submissionError) {
+        setError(submissionError.message || 'Unable to save this record.');
+        setBusy(false);
+        return;
+      }
+    }
     if (type === 'property') {
       const value = Number(data.get('value')) || 0;
       const debt = Number(data.get('debt')) || 0;
@@ -286,9 +379,10 @@ function Modal({ type, onClose, properties, setProperties, offers, setOffers, no
     } else notify('Registration confirmed and email queued');
     onClose();
   };
-  return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={onClose}><X /></button>
+  return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={onClose}><X /></button>{error && <div className="modal-global-error">{error}</div>}
+    {type === 'event' && <form onSubmit={submit}><p className="eyebrow">Council calendar</p><h2>Create an event</h2><p>Meetings and events use the same registration workflow.</p><div className="form-grid"><label>Type<select name="kind"><option value="meeting">Meeting</option><option value="event">Event</option></select></label><label>Capacity<input name="capacity" type="number" min="1" required /></label><label className="full">Title<input name="title" required /></label><label>Starts<input name="startsAt" type="datetime-local" required /></label><label>Ends<input name="endsAt" type="datetime-local" required /></label><label className="full">Street address<input name="address" required /></label><label>City<input name="city" required /></label><label>State<input name="state" maxLength="2" defaultValue="SC" required /></label><label>Postal code<input name="postalCode" required /></label><label>Registration cost<input name="cost" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Contact name<input name="contactName" required /></label><label>Contact phone<input name="contactPhone" required /></label><label>Contact email<input name="contactEmail" type="email" required /></label><label className="full">Description<input name="description" /></label></div>{error && <div className="auth-message">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Publishing…' : 'Publish event'}</button></div></form>}
     {type === 'property' && <form onSubmit={submit}><p className="eyebrow">Portfolio record</p><h2>Add a property</h2><p>Equity is calculated automatically from value minus debt.</p><div className="form-grid"><label className="full">Property name<input name="title" required placeholder="e.g. Main Street Retail Center" /></label><label>Classification<select name="type"><option>Commercial</option><option>Apartments</option><option>Multifamily 2–4 units</option><option>Residential · SFH</option><option>Residential · Townhome</option><option>Residential · Condo</option><option>Land · Residential</option><option>Land · Commercial</option><option>Land · Unrestricted</option></select></label><label>Zoning<input name="zoning" placeholder="C-2" /></label><label className="full">Address<input name="address" required /></label><label>Market value<input name="value" type="number" required /></label><label>Debt<input name="debt" type="number" required /></label><label>NOI<input name="noi" type="number" /></label><label>Size / acreage / doors<input name="size" /></label></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Save property</button></div></form>}
-    {type === 'register' && <form onSubmit={submit}><p className="eyebrow">Fall Property Exchange Forum</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>$125</strong><small>Secure payment collection will open next.</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Continue to payment</button></div></form>}
+    {type === 'register' && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form onSubmit={submit}><p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p><div className="form-grid"><label>Your property<select name="offered">{properties.map((property) => <option key={property.id}>{property.title}</option>)}</select></label><label>Other party<input name="party" required placeholder="Member name" /></label><label className="full">Requested property<input name="requested" required placeholder="Property shown at this event" /></label><label>Boot required<input name="boot" type="number" defaultValue="0" /></label></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary">Send private offer</button></div></form>}
   </div></div>;
 }
