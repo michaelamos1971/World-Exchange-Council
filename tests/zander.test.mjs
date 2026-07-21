@@ -69,3 +69,14 @@ test('a table cannot remain in and out to itself', () => {
   const withoutSelfIn = removeZanderSelfReference(withSelfIn, '1', 'in', 0);
   assert.equal(withoutSelfIn[0].in.includes('1'), false);
 });
+
+test('every table after table 1 remains Out to table 1 in its first row', () => {
+  const board = [
+    { id: '1', in: ['2', '', '', ''], out: ['', '', '', ''] },
+    { id: '2', in: ['', '', '', ''], out: ['1', '', '', ''] },
+  ];
+  const cleared = updateZanderRelationship(board, '2', 'out', 0, '');
+  assert.equal(cleared[1].out[0], '1');
+  const changed = updateZanderRelationship(board, '2', 'out', 0, '7');
+  assert.equal(changed[1].out[0], '1');
+});

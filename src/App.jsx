@@ -69,7 +69,7 @@ const createZanderEntry = (number) => ({
   debt: '',
   boot: '',
   in: ['', '', '', ''],
-  out: ['', '', '', ''],
+  out: [number === 1 ? '' : '1', '', '', ''],
 });
 
 const startingBoard = [createZanderEntry(1)];
@@ -709,19 +709,21 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
                   { key: 'boot', label: 'Boot', editable: true },
                 ];
                 const field = financeFields[index];
+                const requiredIncoming = entry.id === '1' && Boolean(entry.in[index]) && board.some((item) => item.id !== '1' && item.id === entry.in[index]);
+                const requiredOutToFirst = entry.id !== '1' && index === 0;
                 return <div className="zander-table-row" key={`${entry.id}-${index}`}>
-                  <input aria-label={`Table ${entry.id} In row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit} aria-invalid={entry.in[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'in', index, event.target.value)} />
+                  <input aria-label={`Table ${entry.id} In row ${index + 1}`} title={requiredIncoming ? `Required because table ${entry.in[index]} is Out to table 1` : undefined} className={`relationship-input ${requiredIncoming ? 'required-relationship' : ''}`} inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit || requiredIncoming} aria-invalid={entry.in[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'in', index, event.target.value)} />
                   <div className={`zander-financial-cell ${!field ? 'empty' : ''}`}>
                     {field && <><label htmlFor={`zander-${entry.id}-${field.key}`}>{field.label}</label><span>$</span>{field.editable ? <input id={`zander-${entry.id}-${field.key}`} aria-label={`Table ${entry.id} ${field.label}`} inputMode="decimal" value={entry[field.key]} disabled={!canEdit} placeholder="—" onChange={(event) => updateFinance(entry.id, field.key, event.target.value)} /> : <output id={`zander-${entry.id}-equity`}>{equity.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</output>}</>}
                   </div>
-                  <input aria-label={`Table ${entry.id} Out row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.out[index] || ''} disabled={!canEdit} aria-invalid={entry.out[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'out', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'out', index, event.target.value)} />
+                  <input aria-label={`Table ${entry.id} Out row ${index + 1}`} title={requiredOutToFirst ? 'Required: every table after table 1 is Out to table 1' : undefined} className={`relationship-input ${requiredOutToFirst ? 'required-relationship' : ''}`} inputMode="numeric" value={entry.out[index] || ''} disabled={!canEdit || requiredOutToFirst} aria-invalid={entry.out[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'out', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'out', index, event.target.value)} />
                 </div>;
               })}
             </div>
           </article>;
         })}
       </div>
-      <div className="zander-help"><FileText size={17} /><p><strong>How matching works</strong>For a relationship to count, table A's Out number must appear in the matching table's In column. Value, debt, equity, boot, zoning, location, and property type do not affect eligibility.</p></div>
+      <div className="zander-help"><FileText size={17} /><p><strong>How matching works</strong>Every table after table 1 is required to be Out to table 1. For any additional relationship to count, table A's Out number must appear in the matching table's In column. Value, debt, equity, boot, zoning, location, and property type do not affect eligibility.</p></div>
     </section>
     <section className={`zander-report ${phase === 'locked' ? 'ready' : ''}`}>
       <div className="zander-report-heading"><span><Sparkles size={19} /></span><div><p className="eyebrow">Match report</p><h2>{phase === 'locked' ? `${matches.length} unique ${matches.length === 1 ? 'match' : 'matches'}` : 'Report generated when the Zander closes'}</h2></div></div>

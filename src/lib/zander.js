@@ -14,9 +14,10 @@ export function isZanderPropertyAvailable(board, entryId, propertyId) {
 }
 
 export function updateZanderRelationship(board, entryId, direction, index, rawValue) {
-  const value = String(rawValue || '').replace(/\D/g, '');
   const source = board.find((entry) => entry.id === entryId);
   if (!source || !['in', 'out'].includes(direction)) return board;
+  const requiredOutToFirst = direction === 'out' && index === 0 && entryId !== '1';
+  const value = requiredOutToFirst ? '1' : String(rawValue || '').replace(/\D/g, '');
 
   const previousValue = source[direction][index] || '';
   const updatedBoard = board.map((entry) => {
