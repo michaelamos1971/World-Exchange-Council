@@ -6,6 +6,8 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   ClipboardCheck,
   FileText,
@@ -30,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
+import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
 import { emptyPersonalPropertyServiceDraft, isPersonalPropertyServiceDraftComplete } from './lib/personalPropertyServices';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
@@ -299,15 +302,54 @@ function Metric({ icon: Icon, label, value, note, tone }) {
 }
 
 function Events({ events, setEvents, properties, role, setModal, notify, live }) {
-  const [filter, setFilter] = useState('Upcoming');
+  const today = new Date();
+  const [visibleMonth, setVisibleMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1, 12));
+  const [selectedEventId, setSelectedEventId] = useState(null);
+  const monthDays = calendarMonthDays(visibleMonth);
+  const groupedEvents = eventsByCalendarDate(events);
+  const monthEvents = events.filter((event) => {
+    const date = eventDate(event);
+    return date && date.getFullYear() === visibleMonth.getFullYear() && date.getMonth() === visibleMonth.getMonth();
+  });
+  const selectedEvent = events.find((event) => event.id === selectedEventId) || monthEvents[0] || null;
+  const todayKey = calendarDateKey(today);
+  const moveMonth = (amount) => {
+    setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + amount, 1, 12));
+    setSelectedEventId(null);
+  };
+  const showToday = () => {
+    setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1, 12));
+    setSelectedEventId(null);
+  };
+
   return <>
-    <PageHeading eyebrow="Council calendar" title="Meetings & events" copy="Register, select participating properties, and keep every exchange appointment in one place." action={role === 'admin' ? <button className="button primary" onClick={() => setModal('event')}><Plus size={17} /> New event</button> : null} />
-    <div className="toolbar"><div className="segmented">{['Upcoming', 'Registered', 'Past'].map((item) => <button key={item} className={filter === item ? 'active' : ''} onClick={() => setFilter(item)}>{item}</button>)}</div><label className="search-field"><Search size={17} /><input aria-label="Search events" placeholder="Search events" /></label></div>
-    <div className="cards-list">{events.filter((event) => filter !== 'Past' ? event.status !== 'Completed' : event.status === 'Completed').map((event, index) => <article className="event-card" key={event.id}>
-      <div className="event-date"><span>{event.date.split(' ')[0].slice(0, 3).toUpperCase()}</span><strong>{event.date.split(' ')[1].replace(',', '')}</strong><small>2026</small></div>
-      <div className="event-details"><div><span className={`tag ${event.kind === 'Meeting' ? 'green' : ''}`}>{event.kind}</span>{!live && index === 0 && <span className="tag gold">Registered · #1</span>}</div><h2>{event.title}</h2><p><CalendarDays size={16} /> {event.date} · {event.time}</p><p><MapPin size={16} /> {event.location}</p>{event.sourceUrl && <a className="event-source-link" href={event.sourceUrl} target="_blank" rel="noreferrer">Organizer details · {event.sourceName}<ArrowRight size={13} /></a>}<div className="property-pills">{!live && index === 0 && properties.slice(0, 2).map((property, i) => <span key={property.id}>{`1${String.fromCharCode(65 + i)}`} · {property.title}</span>)}</div></div>
-      <div className="event-side">{event.isExternal ? <><strong>Organizer registration</strong><small>Confirm price, capacity, and attendance details with the organizer.</small>{event.sourceUrl && <a className="button primary" href={event.sourceUrl} target="_blank" rel="noreferrer">View organizer details</a>}</> : <><strong>{event.price ? money(event.price) : 'Free'}</strong><small>{event.capacity - event.registered} seats remain</small><div className="progress"><i style={{ width: `${event.registered / event.capacity * 100}%` }} /></div>{event.status !== 'Completed' && (!live && index === 0 ? <button className="button secondary" onClick={() => { setEvents(events.map((e) => e.id === event.id ? { ...e, registered: Math.max(0, e.registered - 1) } : e)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal({ type: 'register', event })}>Register & select properties</button>)}</>}</div>
-    </article>)}</div>
+    <PageHeading eyebrow="Council calendar" title="Meetings & events" copy="Review exchange meetings by date, open organizer details, and manage council registrations." action={role === 'admin' ? <button className="button primary" onClick={() => setModal('event')}><Plus size={17} /> New event</button> : null} />
+    <section className="calendar-panel" aria-label="Meetings and events calendar">
+      <div className="calendar-toolbar">
+        <div><p className="eyebrow">Monthly calendar</p><h2>{monthLabel(visibleMonth)}</h2></div>
+        <div className="calendar-controls">
+          <button className="button secondary" type="button" onClick={showToday}>Today</button>
+          <button className="icon-button" type="button" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
+          <button className="icon-button" type="button" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
+        </div>
+      </div>
+      <div className="calendar-scroll">
+        <div className="calendar-shell">
+          <div className="calendar-weekdays">{['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'].map((day) => <div key={day}>{day}</div>)}</div>
+          <div className="calendar-grid">{monthDays.map((day) => {
+            const dayEvents = groupedEvents[day.key] || [];
+            return <div className={`calendar-day ${day.inCurrentMonth ? '' : 'other-month'} ${day.key === todayKey ? 'today' : ''}`} key={day.key}>
+              <div className="calendar-day-number"><span>{day.date.getDate()}</span>{day.key === todayKey && <small>Today</small>}</div>
+              <div className="calendar-day-events">{dayEvents.map((event) => <button className={`calendar-event ${event.kind === 'Event' ? 'event' : ''} ${selectedEvent?.id === event.id ? 'selected' : ''}`} type="button" key={event.id} onClick={() => setSelectedEventId(event.id)} title={`${event.title} — ${event.time}`}><small>{event.time}</small><strong>{event.title}</strong></button>)}</div>
+            </div>;
+          })}</div>
+        </div>
+      </div>
+    </section>
+    {selectedEvent ? <section className="calendar-detail" aria-live="polite">
+      <div className="calendar-detail-main"><div><span className={`tag ${selectedEvent.kind === 'Meeting' ? 'green' : ''}`}>{selectedEvent.kind}</span><span className="tag gold">{selectedEvent.status}</span></div><h2>{selectedEvent.title}</h2><p><CalendarDays size={16} /> {selectedEvent.date} · {selectedEvent.time}</p><p><MapPin size={16} /> {selectedEvent.location}</p>{selectedEvent.sourceUrl && <a className="event-source-link" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">Organizer details · {selectedEvent.sourceName}<ArrowRight size={13} /></a>}{!live && selectedEvent.id === events[0]?.id && <div className="property-pills">{properties.slice(0, 2).map((property, index) => <span key={property.id}>{`1${String.fromCharCode(65 + index)}`} · {property.title}</span>)}</div>}</div>
+      <div className="calendar-detail-action">{selectedEvent.isExternal ? <><strong>Organizer registration</strong><small>Confirm pricing, capacity, and attendance details with the organizer.</small>{selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer details</a>}</> : <><strong>{selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.capacity - selectedEvent.registered} seats remain</small>{selectedEvent.status !== 'Completed' && (!live && selectedEvent.id === events[0]?.id ? <button className="button secondary" onClick={() => { setEvents(events.map((event) => event.id === selectedEvent.id ? { ...event, registered: Math.max(0, event.registered - 1) } : event)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal({ type: 'register', event: selectedEvent })}>Register & select properties</button>)}</>}</div>
+    </section> : <div className="calendar-empty"><CalendarDays size={28} /><h2>No events this month</h2><p>Use the arrows to review another month or create a new event.</p></div>}
   </>;
 }
 
