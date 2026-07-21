@@ -41,7 +41,7 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -887,6 +887,20 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     setRecurrenceWeekOfMonth(nextWeek.getMonth() !== start.getMonth() ? '-1' : String(Math.min(4, Math.ceil(start.getDate() / 7))));
   };
 
+  const cancelSelectedRegistration = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      if (live) await cancelRegistration(userId, selectedEvent.id);
+      setEvents(events.map((event) => event.id === selectedEvent.id ? { ...event, registered: Math.max(0, event.registered - 1), registrationStatus: 'cancelled', isRegistered: false } : event));
+      notify('Registration cancelled. Your participant number will not be reused.');
+      onClose();
+    } catch (cancellationError) {
+      setError(cancellationError.message || 'Unable to cancel this registration.');
+      setBusy(false);
+    }
+  };
+
   const submit = async (event) => {
     event.preventDefault();
     const data = new FormData(event.currentTarget);
@@ -928,9 +942,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           setEvents([...events, ...councilEvents].sort((first, second) => (eventDate(first)?.getTime() || 0) - (eventDate(second)?.getTime() || 0)));
           notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
         } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
-          await createRegistration(userId, selectedEvent);
-          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + 1 } : item));
-          notify(selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
+          const registration = await createRegistration(userId, selectedEvent);
+          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (registration.alreadyRegistered ? 0 : 1), registrationStatus: registration.status, isRegistered: true } : item));
+          notify(registration.alreadyRegistered ? 'You are already registered for this event.' : selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
         } else if (type === 'offer') {
           if (!offeredProperty || !requestedProperty || !recipientId) throw new Error('Select both parties and both properties before sending the offer.');
           await createExchangeProposal(userId, { recipientId, offeredPropertyId: offeredProperty.id, requestedPropertyId: requestedProperty.id, oursValue: offeredProperty.value, oursDebt: offeredProperty.debt, oursEquity, theirsValue: requestedProperty.value, theirsDebt: requestedProperty.debt, theirsEquity, boot: bootDifference, oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes') });
@@ -1008,10 +1022,10 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <div><span><CalendarDays size={16} /> Date and time</span><strong>{selectedEvent.date}</strong><small>{selectedEvent.time}</small></div>
         <div><span><MapPin size={16} /> Location</span><strong>{selectedEvent.location}</strong></div>
         <div><span><UserRound size={16} /> Contact</span><strong>{selectedEvent.contact || 'Organizer'}</strong>{selectedEvent.phone && <small>{selectedEvent.phone}</small>}{selectedEvent.contactEmail && <small>{selectedEvent.contactEmail}</small>}</div>
-        <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
+        <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.isRegistered ? 'You are registered' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : selectedEvent.isRegistered ? 'Your registration is active for this event.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
       </div>
       {selectedEvent.recurrenceLabel && <p className="event-popup-recurrence"><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>}</div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && (selectedEvent.isRegistered ? <button type="button" className="button secondary" disabled={busy} onClick={cancelSelectedRegistration}>{busy ? 'Cancelling…' : 'Cancel registration'}</button> : <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>)}</div>
     </section>}
     {type === 'property' && <form className="property-form" onSubmit={submit}>
       <p className="eyebrow">Portfolio record</p><h2>{selectedProperty ? 'Edit property' : 'Add a property'}</h2><p>Equity is calculated automatically from value minus debt.</p>

@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { expandEventOccurrences, recurrenceLabel } from './recurrence';
+import { isActiveEventRegistration } from './registration';
 
 export const toProperty = (row) => ({
   id: row.id,
@@ -51,6 +52,8 @@ export const toEvent = (row) => ({
   isExternal: Boolean(row.is_external),
   recurrenceSeriesId: row.recurrence_series_id || null,
   recurrenceLabel: recurrenceLabel(row.recurrence_frequency, row.recurrence_day_of_week, row.recurrence_week_of_month, row.recurrence_ends_on),
+  registrationStatus: row.user_registration?.status || null,
+  isRegistered: isActiveEventRegistration(row.user_registration?.status),
   raw: row,
 });
 
@@ -66,16 +69,13 @@ export async function loadWorkspace(userId) {
   const error = [profileResult, roleResult, propertyResult, eventResult, registrationResult].find((result) => result.error)?.error;
   if (error) throw error;
 
-  const registrationCounts = (registrationResult.data || []).reduce((counts, registration) => {
-    counts[registration.event_id] = (counts[registration.event_id] || 0) + 1;
-    return counts;
-  }, {});
+  const registrationsByEvent = Object.fromEntries((registrationResult.data || []).map((registration) => [registration.event_id, registration]));
 
   return {
     profile: profileResult.data,
     role: roleResult.data?.role || 'member',
     properties: (propertyResult.data || []).map(toProperty),
-    events: (eventResult.data || []).map((event) => toEvent({ ...event, registration_count: registrationCounts[event.id] || 0 })),
+    events: (eventResult.data || []).map((event) => toEvent({ ...event, user_registration: registrationsByEvent[event.id] || null, registration_count: isActiveEventRegistration(registrationsByEvent[event.id]?.status) ? 1 : 0 })),
     registrations: registrationResult.data || [],
   };
 }
@@ -255,14 +255,37 @@ export async function createEvent(userId, values) {
 
 export async function createRegistration(userId, event) {
   const paid = Number(event.price) > 0;
-  const { data, error } = await supabase.from('event_registrations').insert({
-    event_id: event.id,
-    user_id: userId,
+  const { data: existing, error: existingError } = await supabase.from('event_registrations').select('*').eq('event_id', event.id).eq('user_id', userId).maybeSingle();
+  if (existingError) throw existingError;
+  if (existing && existing.status !== 'cancelled') return { ...existing, alreadyRegistered: true };
+
+  const registrationValues = {
     status: paid ? 'pending_payment' : 'registered',
     amount_due: event.price,
     amount_paid: 0,
     registered_at: paid ? null : new Date().toISOString(),
-  }).select('*').single();
+    cancelled_at: null,
+  };
+  if (existing) {
+    const { data, error } = await supabase.from('event_registrations').update(registrationValues).eq('id', existing.id).select('*').single();
+    if (error) throw error;
+    return { ...data, restored: true };
+  }
+
+  const { data, error } = await supabase.from('event_registrations').upsert({
+    event_id: event.id,
+    user_id: userId,
+    ...registrationValues,
+  }, { onConflict: 'event_id,user_id' }).select('*').single();
+  if (error) throw error;
+  return data;
+}
+
+export async function cancelRegistration(userId, eventId) {
+  const { data, error } = await supabase.from('event_registrations').update({
+    status: 'cancelled',
+    cancelled_at: new Date().toISOString(),
+  }).eq('event_id', eventId).eq('user_id', userId).select('*').single();
   if (error) throw error;
   return data;
 }
