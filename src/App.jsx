@@ -28,7 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { findCycles } from './lib/matching';
-import { createEvent, createProperty, createRegistration, loadWorkspace, updateProperty } from './lib/data';
+import { createEvent, createProperty, createRegistration, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -160,7 +160,7 @@ function App() {
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
-    admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} />,
+    admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
 
   if (session === undefined) return <LoadingScreen />;
@@ -351,14 +351,63 @@ function ZanderBoard({ board, setBoard, locked, matches, role, onClose, onEdit }
   </>;
 }
 
-function Admin({ events, setEvents, live }) {
+function Admin({ events, setEvents, live, notify }) {
   const roster = live ? [] : registrations;
   const [attendance, setAttendance] = useState(Object.fromEntries(roster.map((r) => [r.number, r.attendance])));
+  const [section, setSection] = useState('events');
   const event = events[0] || { id: 'none', registered: 0, capacity: 1, price: 0 };
   return <>
-    <PageHeading eyebrow="Council operations" title="Administration" copy="Manage event capacity, registration status, attendance, payments, and confirmations." action={<button className="button primary"><Plus size={17} /> Add participant</button>} />
-    <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
-    <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
+    <PageHeading eyebrow="Council operations" title="Administration" copy="Manage events, registrations, attendance, payments, and council user accounts." />
+    <div className="admin-tabs"><button className={section === 'events' ? 'active' : ''} onClick={() => setSection('events')}><CalendarDays size={16} /> Event operations</button><button className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}><Users size={16} /> User maintenance</button></div>
+    {section === 'events' ? <>
+      <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
+      <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
+    </> : <UserMaintenance live={live} notify={notify} />}
+  </>;
+}
+
+function UserMaintenance({ live, notify }) {
+  const demoUsers = registrations.map((item, index) => ({ id: `demo-${index}`, email: item.email, fullName: item.name, addressLine1: '', addressLine2: '', city: 'Anderson', state: 'SC', postalCode: '', officePhone: '', mobilePhone: '', website: '', isActive: true, role: index === 0 ? 'admin' : 'member' }));
+  const [users, setUsers] = useState(live ? [] : demoUsers);
+  const [selectedUser, setSelectedUser] = useState(null);
+  const [query, setQuery] = useState('');
+  const [loading, setLoading] = useState(live);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!live) return;
+    loadUsers().then(setUsers).catch((loadError) => setError(loadError.message || 'Unable to load users.')).finally(() => setLoading(false));
+  }, [live]);
+
+  const saveUser = async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const nextRole = data.get('role');
+    if (selectedUser.role === 'admin' && nextRole !== 'admin' && users.filter((user) => user.role === 'admin').length === 1) {
+      setError('At least one administrator must remain.');
+      return;
+    }
+    const values = { ...selectedUser, fullName: data.get('fullName'), role: nextRole, isActive: data.get('isActive') === 'true', addressLine1: data.get('addressLine1'), addressLine2: data.get('addressLine2'), city: data.get('city'), state: data.get('state'), postalCode: data.get('postalCode'), officePhone: data.get('officePhone'), mobilePhone: data.get('mobilePhone'), website: normalizeWebsiteUrl(data.get('website')) || '' };
+    setSaving(true);
+    setError('');
+    try {
+      const saved = live ? await updateUserProfile(selectedUser.id, values) : values;
+      setUsers(users.map((user) => user.id === selectedUser.id ? saved : user));
+      setSelectedUser(null);
+      notify('User information updated');
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to update this user.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const shown = users.filter((user) => `${user.fullName} ${user.email} ${user.role}`.toLowerCase().includes(query.toLowerCase()));
+  return <>
+    {error && !selectedUser && <div className="error-banner"><strong>User maintenance needs attention.</strong><span>{error}</span></div>}
+    <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Member directory</p><h2>User maintenance</h2></div><label className="search-field"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find user" /></label></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Location</th><th>Phone</th><th /></tr></thead><tbody>{shown.map((user) => <tr key={user.id}><td><strong>{user.fullName}</strong><small>{user.email}</small></td><td><span className={`status ${user.role === 'admin' ? 'warning' : ''}`}>{user.role === 'admin' ? 'Administrator' : 'Member'}</span></td><td><span className={`status ${user.isActive ? 'success' : ''}`}>{user.isActive ? 'Active' : 'Inactive'}</span></td><td>{[user.city, user.state].filter(Boolean).join(', ') || '—'}</td><td>{user.mobilePhone || user.officePhone || '—'}</td><td><button className="button secondary" onClick={() => { setError(''); setSelectedUser(user); }}>Edit user</button></td></tr>)}</tbody></table>{loading && <div className="empty-table">Loading council users…</div>}{!loading && !shown.length && <div className="empty-table">No users match this search.</div>}</div></div>
+    {selectedUser && <div className="modal-backdrop" role="presentation" onMouseDown={() => setSelectedUser(null)}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(event) => event.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={() => setSelectedUser(null)}><X /></button><form className="user-form" onSubmit={saveUser}><p className="eyebrow">User maintenance</p><h2>Edit {selectedUser.fullName}</h2><p>Update the member’s directory information, access role, and account status.</p><div className="form-grid"><label className="full">Login email<input value={selectedUser.email || ''} disabled /></label><p className="field-note full">Login email is managed by Supabase Authentication and is shown here as the account identifier.</p><label className="full">Full name<input name="fullName" required defaultValue={selectedUser.fullName} /></label><label>Role<select name="role" defaultValue={selectedUser.role}><option value="member">Member</option><option value="admin">Administrator</option></select></label><label>Status<select name="isActive" defaultValue={String(selectedUser.isActive)}><option value="true">Active</option><option value="false">Inactive</option></select></label><label className="full">Address line 1<input name="addressLine1" defaultValue={selectedUser.addressLine1} /></label><label className="full">Address line 2<input name="addressLine2" defaultValue={selectedUser.addressLine2} /></label><label>City<input name="city" defaultValue={selectedUser.city} /></label><label>State<input name="state" maxLength="2" defaultValue={selectedUser.state} /></label><label>Postal code<input name="postalCode" defaultValue={selectedUser.postalCode} /></label><label>Office phone<input name="officePhone" type="tel" defaultValue={selectedUser.officePhone} /></label><label>Mobile phone<input name="mobilePhone" type="tel" defaultValue={selectedUser.mobilePhone} /></label><label className="full">Website<input name="website" inputMode="url" defaultValue={selectedUser.website} placeholder="https://example.com" /></label></div>{error && <div className="modal-global-error">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={() => setSelectedUser(null)}>Cancel</button><button className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save user'}</button></div></form></div></div>}
   </>;
 }
 

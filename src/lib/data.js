@@ -67,6 +67,47 @@ export async function loadWorkspace(userId) {
   };
 }
 
+export async function loadUsers() {
+  const { data, error } = await supabase.rpc('admin_list_users');
+  if (error) throw error;
+  return (data || []).map((user) => ({
+    id: user.user_id,
+    email: user.email,
+    fullName: user.full_name,
+    addressLine1: user.address_line_1 || '',
+    addressLine2: user.address_line_2 || '',
+    city: user.city || '',
+    state: user.state || '',
+    postalCode: user.postal_code || '',
+    officePhone: user.office_phone || '',
+    mobilePhone: user.mobile_phone || '',
+    website: user.website || '',
+    isActive: user.is_active,
+    role: user.role || 'member',
+    createdAt: user.created_at,
+  }));
+}
+
+export async function updateUserProfile(userId, values) {
+  const { error: profileError } = await supabase.from('profiles').update({
+    full_name: values.fullName,
+    address_line_1: values.addressLine1 || null,
+    address_line_2: values.addressLine2 || null,
+    city: values.city || null,
+    state: values.state || null,
+    postal_code: values.postalCode || null,
+    office_phone: values.officePhone || null,
+    mobile_phone: values.mobilePhone || null,
+    website: values.website || null,
+    is_active: values.isActive,
+  }).eq('id', userId);
+  if (profileError) throw profileError;
+
+  const { error: roleError } = await supabase.from('user_roles').upsert({ user_id: userId, role: values.role }, { onConflict: 'user_id' });
+  if (roleError) throw roleError;
+  return { ...values, id: userId };
+}
+
 export async function createProperty(userId, values) {
   const { data, error } = await supabase.from('properties').insert({
     owner_id: userId,
