@@ -2,6 +2,8 @@ import { supabase } from './supabase';
 
 export const toProperty = (row) => ({
   id: row.id,
+  ownerId: row.owner_id,
+  ownerName: row.owner?.full_name || '',
   title: row.title,
   description: row.description || '',
   motivation: row.motivation ? Number(row.motivation) : null,
@@ -47,7 +49,7 @@ export async function loadWorkspace(userId) {
   const [profileResult, roleResult, propertyResult, eventResult, registrationResult] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
     supabase.from('user_roles').select('role').eq('user_id', userId).maybeSingle(),
-    supabase.from('properties').select('*').order('created_at', { ascending: false }),
+    supabase.from('properties').select('*, owner:profiles!properties_owner_id_fkey(full_name)').order('created_at', { ascending: false }),
     supabase.from('events').select('*').order('starts_at', { ascending: true }),
     supabase.from('event_registrations').select('*').eq('user_id', userId),
   ]);
@@ -173,7 +175,7 @@ export async function createProperty(userId, values) {
     postal_code: values.postalCode,
     zoning: values.zoning || null,
     status: 'draft',
-  }).select('*').single();
+  }).select('*, owner:profiles!properties_owner_id_fkey(full_name)').single();
   if (error) throw error;
   return toProperty(data);
 }
@@ -200,7 +202,7 @@ export async function updateProperty(propertyId, values) {
     address_line_1: values.address,
     website_url: values.websiteUrl || null,
     zoning: values.zoning || null,
-  }).eq('id', propertyId).select('*').single();
+  }).eq('id', propertyId).select('*, owner:profiles!properties_owner_id_fkey(full_name)').single();
   if (error) throw error;
   return toProperty(data);
 }

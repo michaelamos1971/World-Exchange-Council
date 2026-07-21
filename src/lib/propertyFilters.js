@@ -1,4 +1,5 @@
 export const EMPTY_PROPERTY_FILTERS = {
+  ownerId: '',
   type: '',
   state: '',
   valueMin: '',
@@ -34,9 +35,10 @@ export function filterProperties(properties, query, filters) {
     const debt = Number(property.debt || 0);
     const equity = value - debt;
     const state = getPropertyState(property);
-    const matchesSearch = !normalizedQuery || `${property.title || ''} ${property.address || ''} ${property.type || ''}`.toLowerCase().includes(normalizedQuery);
+    const matchesSearch = !normalizedQuery || `${property.title || ''} ${property.address || ''} ${property.type || ''} ${property.ownerName || ''}`.toLowerCase().includes(normalizedQuery);
 
     return matchesSearch
+      && (!filters.ownerId || property.ownerId === filters.ownerId)
       && (!filters.type || property.type === filters.type)
       && (!filters.state || state === filters.state)
       && (!filters.motivation || Number(property.motivation) === Number(filters.motivation))

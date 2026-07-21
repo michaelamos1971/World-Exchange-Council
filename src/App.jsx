@@ -159,7 +159,7 @@ function App() {
   const content = {
     dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} profileName={profileName} />,
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
-    properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} />,
+    properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
@@ -295,14 +295,16 @@ function Events({ events, setEvents, properties, role, setModal, notify, live })
   </>;
 }
 
-function Properties({ properties, setProperties, setModal, notify }) {
+function Properties({ properties, setProperties, setModal, notify, currentUserId, currentUserName }) {
   const [query, setQuery] = useState('');
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState(EMPTY_PROPERTY_FILTERS);
-  const propertyTypes = [...new Set(properties.map((property) => property.type).filter(Boolean))].sort();
-  const propertyStates = [...new Set(properties.map(getPropertyState).filter(Boolean))].sort();
+  const filterableProperties = properties.map((property) => ({ ...property, ownerId: property.ownerId || currentUserId, ownerName: property.ownerName || currentUserName }));
+  const propertyOwners = [...new Map(filterableProperties.map((property) => [property.ownerId, property.ownerName]).filter(([, ownerName]) => ownerName)).entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  const propertyTypes = [...new Set(filterableProperties.map((property) => property.type).filter(Boolean))].sort();
+  const propertyStates = [...new Set(filterableProperties.map(getPropertyState).filter(Boolean))].sort();
   const activeFilterCount = Object.values(filters).filter((value) => value !== '').length;
-  const shown = filterProperties(properties, query, filters);
+  const shown = filterProperties(filterableProperties, query, filters);
   const updateFilter = (name, value) => setFilters((current) => ({ ...current, [name]: value }));
   const resetFilters = () => setFilters({ ...EMPTY_PROPERTY_FILTERS });
   return <>
@@ -311,6 +313,7 @@ function Properties({ properties, setProperties, setModal, notify }) {
     {filtersOpen && <section className="property-filters" id="property-filters" aria-label="Property filters">
       <div className="filter-heading"><div><p className="eyebrow">Refine portfolio</p><h2>Filter properties</h2></div><button className="text-button" type="button" onClick={resetFilters} disabled={!activeFilterCount}>Clear all</button></div>
       <div className="filter-grid">
+        <label>User Name<select value={filters.ownerId} onChange={(event) => updateFilter('ownerId', event.target.value)}><option value="">All users</option>{propertyOwners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
         <label>Property Type<select value={filters.type} onChange={(event) => updateFilter('type', event.target.value)}><option value="">All property types</option>{propertyTypes.map((propertyType) => <option key={propertyType} value={propertyType}>{propertyType}</option>)}</select></label>
         <label>State<select value={filters.state} onChange={(event) => updateFilter('state', event.target.value)}><option value="">All states</option>{propertyStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></label>
         <label>Motivation<select value={filters.motivation} onChange={(event) => updateFilter('motivation', event.target.value)}><option value="">Any motivation</option>{Array.from({ length: 10 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}</select></label>
