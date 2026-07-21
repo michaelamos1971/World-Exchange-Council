@@ -167,3 +167,20 @@ main { grid-column: 2; min-width: 0; }
   .calendar-controls .button { flex: 1; }
   .calendar-detail { padding: 18px; }
 }
+
+.event-popup-tags { display: flex; gap: 6px; padding-right: 42px; }
+.event-popup h2 { margin: 10px 0 8px; font-size: 27px; line-height: 1.15; }
+.event-popup-description { margin: 0 0 18px; color: var(--muted); font-size: 11px; line-height: 1.6; white-space: pre-wrap; }
+.event-popup-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; overflow: hidden; margin-top: 21px; border: 1px solid var(--line); border-radius: 8px; background: var(--line); }
+.event-popup-grid > div { min-height: 90px; padding: 14px 15px; display: flex; flex-direction: column; justify-content: center; gap: 5px; background: white; }
+.event-popup-grid span { display: flex; align-items: center; gap: 6px; color: var(--teal); font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+.event-popup-grid strong { font-size: 12px; line-height: 1.4; }
+.event-popup-grid small { color: var(--muted); font-size: 9px; line-height: 1.4; }
+.event-popup-recurrence { margin: 15px 0 0; padding: 11px 13px; display: flex; align-items: center; gap: 8px; border-radius: 6px; background: #e5efec; color: #356d67; font-size: 10px; font-weight: 700; }
+.event-popup .modal-actions .button { text-align: center; }
+
+@media (max-width: 580px) {
+  .event-popup-grid { grid-template-columns: 1fr; }
+  .event-popup .modal-actions { align-items: stretch; flex-direction: column-reverse; }
+  .event-popup .modal-actions .button { justify-content: center; }
+}

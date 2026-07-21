@@ -302,25 +302,21 @@ function Metric({ icon: Icon, label, value, note, tone }) {
   return <div className="metric-card"><span className={`metric-icon ${tone}`}><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><p>{note}</p></div></div>;
 }
 
-function Events({ events, setEvents, properties, role, setModal, notify, live }) {
+function Events({ events, role, setModal }) {
   const today = new Date();
   const [visibleMonth, setVisibleMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1, 12));
-  const [selectedEventId, setSelectedEventId] = useState(null);
   const monthDays = calendarMonthDays(visibleMonth);
   const groupedEvents = eventsByCalendarDate(events);
   const monthEvents = events.filter((event) => {
     const date = eventDate(event);
     return date && date.getFullYear() === visibleMonth.getFullYear() && date.getMonth() === visibleMonth.getMonth();
   });
-  const selectedEvent = events.find((event) => event.id === selectedEventId) || monthEvents[0] || null;
   const todayKey = calendarDateKey(today);
   const moveMonth = (amount) => {
     setVisibleMonth(new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + amount, 1, 12));
-    setSelectedEventId(null);
   };
   const showToday = () => {
     setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1, 12));
-    setSelectedEventId(null);
   };
 
   return <>
@@ -341,16 +337,13 @@ function Events({ events, setEvents, properties, role, setModal, notify, live })
             const dayEvents = groupedEvents[day.key] || [];
             return <div className={`calendar-day ${day.inCurrentMonth ? '' : 'other-month'} ${day.key === todayKey ? 'today' : ''}`} key={day.key}>
               <div className="calendar-day-number"><span>{day.date.getDate()}</span>{day.key === todayKey && <small>Today</small>}</div>
-              <div className="calendar-day-events">{dayEvents.map((event) => <button className={`calendar-event ${event.kind === 'Event' ? 'event' : ''} ${selectedEvent?.id === event.id ? 'selected' : ''}`} type="button" key={event.id} onClick={() => setSelectedEventId(event.id)} title={`${event.title} — ${event.time}`}><small>{event.time}</small><strong>{event.title}</strong></button>)}</div>
+              <div className="calendar-day-events">{dayEvents.map((event) => <button className={`calendar-event ${event.kind === 'Event' ? 'event' : ''}`} type="button" key={event.id} onClick={() => setModal({ type: 'event-details', event })} title={`${event.title} — ${event.time}`}><small>{event.time}</small><strong>{event.title}</strong></button>)}</div>
             </div>;
           })}</div>
         </div>
       </div>
     </section>
-    {selectedEvent ? <section className="calendar-detail" aria-live="polite">
-      <div className="calendar-detail-main"><div><span className={`tag ${selectedEvent.kind === 'Meeting' ? 'green' : ''}`}>{selectedEvent.kind}</span><span className="tag gold">{selectedEvent.status}</span></div><h2>{selectedEvent.title}</h2><p><CalendarDays size={16} /> {selectedEvent.date} · {selectedEvent.time}</p><p><MapPin size={16} /> {selectedEvent.location}</p>{selectedEvent.recurrenceLabel && <p><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}{selectedEvent.sourceUrl && <a className="event-source-link" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">Organizer details · {selectedEvent.sourceName}<ArrowRight size={13} /></a>}{!live && selectedEvent.id === events[0]?.id && <div className="property-pills">{properties.slice(0, 2).map((property, index) => <span key={property.id}>{`1${String.fromCharCode(65 + index)}`} · {property.title}</span>)}</div>}</div>
-      <div className="calendar-detail-action">{selectedEvent.isExternal ? <><strong>Organizer registration</strong><small>Confirm pricing, capacity, and attendance details with the organizer.</small>{selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer details</a>}</> : <><strong>{selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.capacity - selectedEvent.registered} seats remain</small>{selectedEvent.status !== 'Completed' && (!live && selectedEvent.id === events[0]?.id ? <button className="button secondary" onClick={() => { setEvents(events.map((event) => event.id === selectedEvent.id ? { ...event, registered: Math.max(0, event.registered - 1) } : event)); notify('Registration cancelled. Participant number will not be reused.'); }}>Cancel registration</button> : <button className="button primary" onClick={() => setModal({ type: 'register', event: selectedEvent })}>Register & select properties</button>)}</>}</div>
-    </section> : <div className="calendar-empty"><CalendarDays size={28} /><h2>No events this month</h2><p>Use the arrows to review another month or create a new event.</p></div>}
+    {!monthEvents.length && <div className="calendar-empty"><CalendarDays size={28} /><h2>No events this month</h2><p>Use the arrows to review another month or create a new event.</p></div>}
   </>;
 }
 
@@ -856,6 +849,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [recurrenceDayOfWeek, setRecurrenceDayOfWeek] = useState('1');
   const [recurrenceWeekOfMonth, setRecurrenceWeekOfMonth] = useState('1');
   const [eventStartsAt, setEventStartsAt] = useState('');
+  const [eventRegistrationOpen, setEventRegistrationOpen] = useState(type === 'register');
   const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
   const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
@@ -933,7 +927,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           const councilEvents = await createEvent(userId, eventValues);
           setEvents([...events, ...councilEvents].sort((first, second) => (eventDate(first)?.getTime() || 0) - (eventDate(second)?.getTime() || 0)));
           notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
-        } else if (type === 'register') {
+        } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
           await createRegistration(userId, selectedEvent);
           setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + 1 } : item));
           notify(selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
@@ -1006,6 +1000,19 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   };
   return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}><div className="modal" role="dialog" aria-modal="true" onMouseDown={(e) => e.stopPropagation()}><button className="modal-close" aria-label="Close" onClick={onClose}><X /></button>{error && <div className="modal-global-error">{error}</div>}
     {type === 'event' && <form onSubmit={submit}><p className="eyebrow">Council calendar</p><h2>Create an event</h2><p>Meetings and events use the same registration workflow. Recurring schedules create a separate registrable event for every occurrence.</p><div className="form-grid"><label>Type<select name="kind"><option value="meeting">Meeting</option><option value="event">Event</option></select></label><label>Capacity<input name="capacity" type="number" min="1" required /></label><label className="full">Title<input name="title" required /></label><label>Starts<input name="startsAt" type="datetime-local" value={eventStartsAt} onChange={(event) => { setEventStartsAt(event.target.value); applyRecurrenceDefaults(event.target.value); }} required /></label><label>Ends<input name="endsAt" type="datetime-local" required /></label><label className="full">Repeats<select name="recurrenceFrequency" value={recurrenceFrequency} onChange={(event) => { setRecurrenceFrequency(event.target.value); if (event.target.value !== 'none') applyRecurrenceDefaults(eventStartsAt); }}><option value="none">Does not repeat</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option></select></label>{recurrenceFrequency !== 'none' && <><label>Day of week<select name="recurrenceDayOfWeek" value={recurrenceDayOfWeek} onChange={(event) => setRecurrenceDayOfWeek(event.target.value)}>{recurrenceDays.map((day) => <option key={day.value} value={day.value}>{day.label}</option>)}</select></label>{recurrenceFrequency === 'monthly' && <label>Week of month<select name="recurrenceWeekOfMonth" value={recurrenceWeekOfMonth} onChange={(event) => setRecurrenceWeekOfMonth(event.target.value)}>{recurrenceWeeks.map((week) => <option key={week.value} value={week.value}>{week.label}</option>)}</select></label>}<label className={recurrenceFrequency === 'weekly' ? '' : 'full'}>Repeat until<input name="recurrenceEndsOn" type="date" min={eventStartsAt.slice(0, 10)} required /></label><p className="field-note full">The first occurrence is the first matching schedule on or after Starts. Monthly schedules use both fields, such as the second Tuesday of each month.</p></>}<label className="full">Street address<input name="address" required /></label><label>City<input name="city" required /></label><label>State<input name="state" maxLength="2" defaultValue="SC" required /></label><label>Postal code<input name="postalCode" required /></label><label>Registration cost<input name="cost" type="number" min="0" step="0.01" defaultValue="0" /></label><label>Contact name<input name="contactName" required /></label><label>Contact phone<input name="contactPhone" required /></label><label>Contact email<input name="contactEmail" type="email" required /></label><label className="full">Description<input name="description" /></label></div>{error && <div className="auth-message">{error}</div>}<div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Publishing…' : recurrenceFrequency === 'none' ? 'Publish event' : 'Publish recurring events'}</button></div></form>}
+    {type === 'event-details' && !eventRegistrationOpen && selectedEvent && <section className="event-popup">
+      <div className="event-popup-tags"><span className={`tag ${selectedEvent.kind === 'Meeting' ? 'green' : ''}`}>{selectedEvent.kind}</span><span className="tag gold">{selectedEvent.status}</span></div>
+      <h2>{selectedEvent.title}</h2>
+      {selectedEvent.description && <p className="event-popup-description">{selectedEvent.description}</p>}
+      <div className="event-popup-grid">
+        <div><span><CalendarDays size={16} /> Date and time</span><strong>{selectedEvent.date}</strong><small>{selectedEvent.time}</small></div>
+        <div><span><MapPin size={16} /> Location</span><strong>{selectedEvent.location}</strong></div>
+        <div><span><UserRound size={16} /> Contact</span><strong>{selectedEvent.contact || 'Organizer'}</strong>{selectedEvent.phone && <small>{selectedEvent.phone}</small>}{selectedEvent.contactEmail && <small>{selectedEvent.contactEmail}</small>}</div>
+        <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
+      </div>
+      {selectedEvent.recurrenceLabel && <p className="event-popup-recurrence"><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>}</div>
+    </section>}
     {type === 'property' && <form className="property-form" onSubmit={submit}>
       <p className="eyebrow">Portfolio record</p><h2>{selectedProperty ? 'Edit property' : 'Add a property'}</h2><p>Equity is calculated automatically from value minus debt.</p>
       <div className="form-grid">
@@ -1035,7 +1042,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       {selectedProperty.websiteUrl && <a className="property-view-link" href={selectedProperty.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={15} /></a>}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}
-    {type === 'register' && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
+    {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
       <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
       <div className="form-grid">
