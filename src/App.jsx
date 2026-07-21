@@ -850,11 +850,15 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [recurrenceWeekOfMonth, setRecurrenceWeekOfMonth] = useState('1');
   const [eventStartsAt, setEventStartsAt] = useState('');
   const [eventRegistrationOpen, setEventRegistrationOpen] = useState(type === 'register');
+  const [selectedRegistrationPropertyIds, setSelectedRegistrationPropertyIds] = useState(selectedEvent?.selectedPropertyIds || []);
   const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
   const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
   const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
+  const registrationProperties = properties.filter((property) => property.status !== 'Draft' && (!live || property.ownerId === userId));
   const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredProperty, requestedProperty);
+
+  const toggleRegistrationProperty = (propertyId) => setSelectedRegistrationPropertyIds((selected) => selected.includes(propertyId) ? selected.filter((id) => id !== propertyId) : [...selected, propertyId]);
 
   useEffect(() => {
     if (type !== 'offer' || !live) return;
@@ -942,9 +946,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           setEvents([...events, ...councilEvents].sort((first, second) => (eventDate(first)?.getTime() || 0) - (eventDate(second)?.getTime() || 0)));
           notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
         } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
-          const registration = await createRegistration(userId, selectedEvent);
-          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (registration.alreadyRegistered ? 0 : 1), registrationStatus: registration.status, isRegistered: true } : item));
-          notify(registration.alreadyRegistered ? 'You are already registered for this event.' : selectedEvent.price ? 'Registration saved. Payment is pending.' : 'Registration confirmed.');
+          const registration = await createRegistration(userId, selectedEvent, selectedRegistrationPropertyIds);
+          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (registration.alreadyRegistered ? 0 : 1), registrationStatus: registration.status, isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
+          notify(registration.alreadyRegistered ? 'Property selections updated.' : registration.restored ? 'Registration restored and properties saved.' : selectedEvent.price ? 'Registration and properties saved. Payment is pending.' : 'Registration and properties confirmed.');
         } else if (type === 'offer') {
           if (!offeredProperty || !requestedProperty || !recipientId) throw new Error('Select both parties and both properties before sending the offer.');
           await createExchangeProposal(userId, { recipientId, offeredPropertyId: offeredProperty.id, requestedPropertyId: requestedProperty.id, oursValue: offeredProperty.value, oursDebt: offeredProperty.debt, oursEquity, theirsValue: requestedProperty.value, theirsDebt: requestedProperty.debt, theirsEquity, boot: bootDifference, oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes') });
@@ -1001,6 +1005,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         setError(recurrenceError.message || 'Unable to create this recurring schedule.');
         return;
       }
+    } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
+      setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (item.isRegistered ? 0 : 1), registrationStatus: selectedEvent.price ? 'pending_payment' : 'registered', isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
+      notify(selectedEvent.isRegistered ? 'Property selections updated.' : 'Registration and properties confirmed.');
     } else if (type === 'offer') {
       if (!offeredProperty || !requestedProperty || !recipientId) {
         setError('Select both parties and both properties before sending the offer.');
@@ -1025,7 +1032,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.isRegistered ? 'You are registered' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : selectedEvent.isRegistered ? 'Your registration is active for this event.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
       </div>
       {selectedEvent.recurrenceLabel && <p className="event-popup-recurrence"><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && (selectedEvent.isRegistered ? <button type="button" className="button secondary" disabled={busy} onClick={cancelSelectedRegistration}>{busy ? 'Cancelling…' : 'Cancel registration'}</button> : <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>)}</div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && (selectedEvent.isRegistered ? <><button type="button" className="button secondary" disabled={busy} onClick={cancelSelectedRegistration}>{busy ? 'Cancelling…' : 'Cancel registration'}</button><button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Update property selections</button></> : <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>)}</div>
     </section>}
     {type === 'property' && <form className="property-form" onSubmit={submit}>
       <p className="eyebrow">Portfolio record</p><h2>{selectedProperty ? 'Edit property' : 'Add a property'}</h2><p>Equity is calculated automatically from value minus debt.</p>
@@ -1056,7 +1063,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       {selectedProperty.websiteUrl && <a className="property-view-link" href={selectedProperty.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={15} /></a>}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}
-    {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>Register & select properties</h2><p>Your participant number is assigned after payment. Numbers are never reused.</p><div className="selection-list">{properties.filter((property) => property.status !== 'Draft').map((property) => <label key={property.id}><input type="checkbox" defaultChecked /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div><div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
+    {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select the properties you want presented at this meeting. Property selection is optional and can be updated later.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any available properties. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
       <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
       <div className="form-grid">

@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import { expandEventOccurrences, recurrenceLabel } from './recurrence';
-import { isActiveEventRegistration } from './registration';
+import { isActiveEventRegistration, uniqueSelectedPropertyIds } from './registration';
 
 export const toProperty = (row) => ({
   id: row.id,
@@ -58,24 +58,29 @@ export const toEvent = (row) => ({
 });
 
 export async function loadWorkspace(userId) {
-  const [profileResult, roleResult, propertyResult, eventResult, registrationResult] = await Promise.all([
+  const [profileResult, roleResult, propertyResult, eventResult, registrationResult, eventPropertyResult] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', userId).maybeSingle(),
     supabase.from('user_roles').select('role').eq('user_id', userId).maybeSingle(),
     supabase.from('properties').select('*, owner:profiles!properties_owner_id_fkey(full_name)').order('created_at', { ascending: false }),
     supabase.from('events').select('*').order('starts_at', { ascending: true }),
     supabase.from('event_registrations').select('*').eq('user_id', userId),
+    supabase.from('event_properties').select('event_id, property_id, registration:event_registrations!event_properties_registration_id_fkey(user_id)').eq('registration.user_id', userId),
   ]);
 
-  const error = [profileResult, roleResult, propertyResult, eventResult, registrationResult].find((result) => result.error)?.error;
+  const error = [profileResult, roleResult, propertyResult, eventResult, registrationResult, eventPropertyResult].find((result) => result.error)?.error;
   if (error) throw error;
 
   const registrationsByEvent = Object.fromEntries((registrationResult.data || []).map((registration) => [registration.event_id, registration]));
+  const selectedPropertiesByEvent = (eventPropertyResult.data || []).reduce((selected, eventProperty) => {
+    selected[eventProperty.event_id] = [...(selected[eventProperty.event_id] || []), eventProperty.property_id];
+    return selected;
+  }, {});
 
   return {
     profile: profileResult.data,
     role: roleResult.data?.role || 'member',
     properties: (propertyResult.data || []).map(toProperty),
-    events: (eventResult.data || []).map((event) => toEvent({ ...event, user_registration: registrationsByEvent[event.id] || null, registration_count: isActiveEventRegistration(registrationsByEvent[event.id]?.status) ? 1 : 0 })),
+    events: (eventResult.data || []).map((event) => ({ ...toEvent({ ...event, user_registration: registrationsByEvent[event.id] || null, registration_count: isActiveEventRegistration(registrationsByEvent[event.id]?.status) ? 1 : 0 }), selectedPropertyIds: selectedPropertiesByEvent[event.id] || [] })),
     registrations: registrationResult.data || [],
   };
 }
@@ -253,32 +258,19 @@ export async function createEvent(userId, values) {
   return data.map(toEvent);
 }
 
-export async function createRegistration(userId, event) {
-  const paid = Number(event.price) > 0;
+export async function createRegistration(userId, event, selectedPropertyIds = []) {
   const { data: existing, error: existingError } = await supabase.from('event_registrations').select('*').eq('event_id', event.id).eq('user_id', userId).maybeSingle();
   if (existingError) throw existingError;
-  if (existing && existing.status !== 'cancelled') return { ...existing, alreadyRegistered: true };
-
-  const registrationValues = {
-    status: paid ? 'pending_payment' : 'registered',
-    amount_due: event.price,
-    amount_paid: 0,
-    registered_at: paid ? null : new Date().toISOString(),
-    cancelled_at: null,
-  };
-  if (existing) {
-    const { data, error } = await supabase.from('event_registrations').update(registrationValues).eq('id', existing.id).select('*').single();
-    if (error) throw error;
-    return { ...data, restored: true };
-  }
-
-  const { data, error } = await supabase.from('event_registrations').upsert({
-    event_id: event.id,
-    user_id: userId,
-    ...registrationValues,
-  }, { onConflict: 'event_id,user_id' }).select('*').single();
+  const { data, error } = await supabase.rpc('register_for_event', {
+    target_event: event.id,
+    selected_property_ids: uniqueSelectedPropertyIds(selectedPropertyIds),
+  });
   if (error) throw error;
-  return data;
+  return {
+    ...data,
+    alreadyRegistered: isActiveEventRegistration(existing?.status),
+    restored: existing?.status === 'cancelled',
+  };
 }
 
 export async function cancelRegistration(userId, eventId) {

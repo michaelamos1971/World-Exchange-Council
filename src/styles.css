@@ -184,3 +184,14 @@ main { grid-column: 2; min-width: 0; }
   .event-popup .modal-actions { align-items: stretch; flex-direction: column-reverse; }
   .event-popup .modal-actions .button { justify-content: center; }
 }
+
+.selection-toolbar { margin-top: 20px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.selection-toolbar > strong { color: var(--teal); font-size: 10px; }
+.selection-toolbar > div { display: flex; gap: 10px; }
+.selection-toolbar button { padding: 0; border: 0; background: transparent; color: var(--teal); font-size: 9px; font-weight: 800; }
+.selection-toolbar button:hover { text-decoration: underline; }
+.selection-list { margin-top: 9px; }
+.selection-list label { cursor: pointer; border: 1px solid transparent; }
+.selection-list label.selected { border-color: #94bdb6; background: #e0eeea; }
+.selection-list label.selected strong { color: var(--teal); }
+.selection-empty { margin: 10px 0 18px; padding: 15px; border-radius: 7px; background: #f0f1ed; color: var(--muted); font-size: 10px; line-height: 1.5; text-align: center; }
