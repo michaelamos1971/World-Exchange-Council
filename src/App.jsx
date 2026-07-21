@@ -35,7 +35,7 @@ import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable, updateZanderRelationship } from './lib/zander';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
 import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -607,6 +607,12 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
     setBoard((current) => updateZanderRelationship(current, entryId, direction, index, value));
   };
 
+  const validateRelationship = (entryId, direction, index, value) => {
+    if (String(value).trim() !== entryId) return;
+    setBoard((current) => removeZanderSelfReference(current, entryId, direction, index));
+    notify(`Table ${entryId} cannot be In or Out to itself`);
+  };
+
   const addProperty = () => {
     if (!canAdd) return;
     setBoard((current) => {
@@ -704,11 +710,11 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
                 ];
                 const field = financeFields[index];
                 return <div className="zander-table-row" key={`${entry.id}-${index}`}>
-                  <input aria-label={`Table ${entry.id} In row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} />
+                  <input aria-label={`Table ${entry.id} In row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit} aria-invalid={entry.in[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'in', index, event.target.value)} />
                   <div className={`zander-financial-cell ${!field ? 'empty' : ''}`}>
                     {field && <><label htmlFor={`zander-${entry.id}-${field.key}`}>{field.label}</label><span>$</span>{field.editable ? <input id={`zander-${entry.id}-${field.key}`} aria-label={`Table ${entry.id} ${field.label}`} inputMode="decimal" value={entry[field.key]} disabled={!canEdit} placeholder="—" onChange={(event) => updateFinance(entry.id, field.key, event.target.value)} /> : <output id={`zander-${entry.id}-equity`}>{equity.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</output>}</>}
                   </div>
-                  <input aria-label={`Table ${entry.id} Out row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.out[index] || ''} disabled={!canEdit} onChange={(event) => updateRelationship(entry.id, 'out', index, event.target.value)} />
+                  <input aria-label={`Table ${entry.id} Out row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.out[index] || ''} disabled={!canEdit} aria-invalid={entry.out[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'out', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'out', index, event.target.value)} />
                 </div>;
               })}
             </div>

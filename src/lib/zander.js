@@ -49,3 +49,9 @@ export function updateZanderRelationship(board, entryId, direction, index, rawVa
     return changed ? { ...entry, in: incoming } : entry;
   });
 }
+
+export function removeZanderSelfReference(board, entryId, direction, index) {
+  const entry = board.find((item) => item.id === entryId);
+  if (!entry || entry[direction]?.[index] !== entryId) return board;
+  return updateZanderRelationship(board, entryId, direction, index, '');
+}

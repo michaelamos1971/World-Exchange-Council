@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable, updateZanderRelationship } from '../src/lib/zander.js';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from '../src/lib/zander.js';
 
 test('selecting a registered property assigns it and populates Value and Debt', () => {
   const entry = { id: '1', propertyId: '', value: '', debt: '', boot: '5000' };
@@ -56,4 +56,16 @@ test('clearing Out removes the corresponding automatic In relationship', () => {
   ];
   const updated = updateZanderRelationship(board, '1', 'out', 0, '');
   assert.equal(updated[1].in.includes('1'), false);
+});
+
+test('a table cannot remain in and out to itself', () => {
+  const board = [{ id: '1', in: ['', '', '', ''], out: ['', '', '', ''] }];
+  const withSelfOut = updateZanderRelationship(board, '1', 'out', 0, '1');
+  const withoutSelfOut = removeZanderSelfReference(withSelfOut, '1', 'out', 0);
+  assert.equal(withoutSelfOut[0].out.includes('1'), false);
+  assert.equal(withoutSelfOut[0].in.includes('1'), false);
+
+  const withSelfIn = updateZanderRelationship(board, '1', 'in', 0, '1');
+  const withoutSelfIn = removeZanderSelfReference(withSelfIn, '1', 'in', 0);
+  assert.equal(withoutSelfIn[0].in.includes('1'), false);
 });
