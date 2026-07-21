@@ -247,3 +247,31 @@ export async function createRegistration(userId, event) {
   if (error) throw error;
   return data;
 }
+
+const toCashPaperEntry = (row) => ({
+  id: String(row.id),
+  userId: row.user_id,
+  name: row.user?.full_name || 'Council member',
+  amount: Number(row.amount),
+  instrument: row.instrument,
+});
+
+export async function loadCashPaperEntries() {
+  const { data, error } = await supabase
+    .from('cash_paper_entries')
+    .select('id, user_id, amount, instrument, user:profiles!cash_paper_entries_user_id_fkey(full_name)')
+    .order('id', { ascending: true });
+  if (error) throw error;
+  return (data || []).map(toCashPaperEntry);
+}
+
+export async function createCashPaperEntry(adminUserId, values) {
+  const { data, error } = await supabase.from('cash_paper_entries').insert({
+    user_id: values.userId,
+    amount: Number(values.amount),
+    instrument: values.instrument,
+    created_by: adminUserId,
+  }).select('id, user_id, amount, instrument, user:profiles!cash_paper_entries_user_id_fkey(full_name)').single();
+  if (error) throw error;
+  return toCashPaperEntry(data);
+}

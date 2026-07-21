@@ -25,12 +25,14 @@ import {
   Unlock,
   UserRound,
   Users,
+  WalletCards,
   X,
 } from 'lucide-react';
+import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { createEvent, createExchangeProposal, createProperty, createRegistration, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
+import { createCashPaperEntry, createEvent, createExchangeProposal, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -38,6 +40,7 @@ const navItems = [
   { id: 'events', label: 'Meetings & events', icon: CalendarDays },
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'offers', label: 'Exchange offers', icon: Handshake },
+  { id: 'cash-paper', label: 'Cash and Paper', icon: WalletCards, admin: true },
   { id: 'zander', label: 'Zander board', icon: ClipboardCheck },
   { id: 'admin', label: 'Administration', icon: ShieldCheck, admin: true },
 ];
@@ -169,6 +172,7 @@ function App() {
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
+    'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
@@ -204,7 +208,7 @@ function App() {
           <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu /></button>
           <div className="topbar-title"><span>WEC member portal</span><strong>{navItems.find((item) => item.id === active)?.label}</strong></div>
           <div className="topbar-actions">
-            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && active === 'admin') setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
+            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && ['admin', 'cash-paper'].includes(active)) setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
             <button className="icon-button" aria-label="Search"><Search size={19} /></button>
             <button className="icon-button" aria-label="Sign out" onClick={() => isSupabaseConfigured && supabase.auth.signOut()}><LogOut size={19} /></button>
           </div>
@@ -352,6 +356,72 @@ function Offers({ offers, setOffers, setModal, notify }) {
       <div className="offer-assets"><div><small>Property offered</small><strong>{offer.offered}</strong></div><ArrowRight size={18} /><div><small>Property requested</small><strong>{offer.requested}</strong></div><div className="boot"><small>Proposed boot</small><strong>{money(offer.boot)}</strong></div></div>
       <div className="offer-footer"><span className={`status ${offer.status === 'Countered' ? 'warning' : ''}`}>{offer.status}</span><span><Lock size={13} /> {offer.visible}</span><div>{offer.status === 'Awaiting response' && <><button className="button secondary" onClick={() => notify('Counteroffer started')}>Counter</button><button className="button primary" onClick={() => { setOffers(offers.map((o) => o.id === offer.id ? { ...o, status: 'Accepted' } : o)); notify('Offer accepted'); }}>Accept</button></>}</div></div>
     </article>)}</div>
+  </>;
+}
+
+function CashAndPaper({ live, notify, adminUserId }) {
+  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const [entries, setEntries] = useState([]);
+  const [draft, setDraft] = useState(emptyCashPaperDraft);
+  const [loading, setLoading] = useState(live);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (!live) return;
+    Promise.all([loadUsers(), loadCashPaperEntries()])
+      .then(([loadedUsers, loadedEntries]) => {
+        setUsers(loadedUsers.filter((user) => user.isActive));
+        setEntries(loadedEntries);
+      })
+      .catch((loadError) => setError(loadError.message || 'Unable to load cash and paper entries.'))
+      .finally(() => setLoading(false));
+  }, [live]);
+
+  const saveDraft = async (nextDraft) => {
+    if (!isCashPaperDraftComplete(nextDraft) || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === nextDraft.userId);
+      const entry = live
+        ? await createCashPaperEntry(adminUserId, nextDraft)
+        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(nextDraft.amount), instrument: nextDraft.instrument };
+      setEntries((current) => [...current, entry]);
+      setDraft(emptyCashPaperDraft());
+      notify(`${entry.name}'s ${entry.instrument} entry was added`);
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save this cash or paper entry.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateDraft = (field, value, trySave = false) => {
+    const nextDraft = { ...draft, [field]: value };
+    setDraft(nextDraft);
+    if (trySave) saveDraft(nextDraft);
+  };
+
+  return <>
+    <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy="Record the cash or paper each council member has available to support an exchange." />
+    {error && <div className="error-banner"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
+    <div className="panel admin-table-panel cash-paper-panel">
+      <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
+      <div className="table-wrap"><table className="cash-paper-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th></tr></thead>
+        <tbody>
+          {entries.map((entry) => <tr key={entry.id}><td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td></tr>)}
+          <tr className="cash-paper-entry-row">
+            <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value, true)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label></td>
+            <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving} onChange={(event) => updateDraft('instrument', event.target.value, true)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
+          </tr>
+        </tbody>
+      </table></div>
+      <p className="cash-paper-note">Complete the new row to save it. Another blank row will appear automatically.</p>
+    </div>
   </>;
 }
 
