@@ -1,4 +1,4 @@
-export const emptyCashPaperDraft = () => ({ userId: '', amount: '', instrument: '' });
+export const emptyCashPaperDraft = () => ({ userId: '', amount: '', instrument: '', notes: '' });
 
 export function isCashPaperDraftComplete(draft) {
   return Boolean(

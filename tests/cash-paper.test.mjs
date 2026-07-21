@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from '../src/lib/cashPaper.js';
 
 test('creates a new blank cash and paper row', () => {
-  assert.deepEqual(emptyCashPaperDraft(), { userId: '', amount: '', instrument: '' });
+  assert.deepEqual(emptyCashPaperDraft(), { userId: '', amount: '', instrument: '', notes: '' });
 });
 
 test('only completes a row after user, positive amount, and instrument are entered', () => {

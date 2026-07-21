@@ -387,7 +387,7 @@ function CashAndPaper({ live, notify, adminUserId }) {
       const selectedUser = users.find((user) => user.id === nextDraft.userId);
       const entry = live
         ? await createCashPaperEntry(adminUserId, nextDraft)
-        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(nextDraft.amount), instrument: nextDraft.instrument };
+        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(nextDraft.amount), instrument: nextDraft.instrument, notes: nextDraft.notes.trim() };
       setEntries((current) => [...current, entry]);
       setDraft(emptyCashPaperDraft());
       notify(`${entry.name}'s ${entry.instrument} entry was added`);
@@ -410,18 +410,19 @@ function CashAndPaper({ live, notify, adminUserId }) {
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th></tr></thead>
+        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th></tr></thead>
         <tbody>
-          {entries.map((entry) => <tr key={entry.id}><td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td></tr>)}
+          {entries.map((entry) => <tr key={entry.id}><td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td></tr>)}
           <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value, true)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
-            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></label></td>
-            <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving} onChange={(event) => updateDraft('instrument', event.target.value, true)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
+            <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
+            <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
           </tr>
         </tbody>
       </table></div>
-      <p className="cash-paper-note">Complete the new row to save it. Another blank row will appear automatically.</p>
+      <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>
     </div>
   </>;
 }
