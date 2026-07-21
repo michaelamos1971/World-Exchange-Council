@@ -19,7 +19,7 @@ The initial interface uses realistic demonstration data so the complete workflow
 ## Run locally
 
 1. Copy `.env.example` to `.env`.
-2. Add the URL and anonymous key for the dedicated World Exchange Council Supabase project.
+2. Add the Project URL and publishable key for the dedicated World Exchange Council Supabase project.
 3. Apply `supabase/migrations/0001_initial_schema.sql` through the Supabase SQL editor or CLI.
 4. Install dependencies and run `npm run dev`.
 
