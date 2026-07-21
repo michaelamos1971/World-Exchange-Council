@@ -16,6 +16,8 @@ export const PROPERTY_TYPES = [
   'Land · Unrestricted',
 ];
 
+export const CONTROL_TYPES = ['owner', 'listed', 'option', 'proposed_exchange', 'no_control'];
+
 const propertyCounts = [1, 2, 3, 4, 5, 1, 2, 3, 4, 5];
 const firstNames = ['Amelia', 'Benjamin', 'Camila', 'Daniel', 'Elena', 'Franklin', 'Grace', 'Henry', 'Isabella', 'Jackson'];
 const lastNames = ['Bennett', 'Carter', 'Diaz', 'Edwards', 'Foster', 'Grant', 'Hughes', 'Irwin', 'James', 'King'];
@@ -67,6 +69,7 @@ export function buildSeedProperties(ownerIds) {
       tenant_count: isCommercial || isMultifamily ? 2 + number % 12 : 1,
       description: `[WEC TEST DATA] Complete ${subtype} record owned by ${user.full_name}, created to exercise property display, editing, registration, and matching workflows.`,
       motivation: 1 + ((number - 1) % 10),
+      control_type: CONTROL_TYPES[(number - 1) % CONTROL_TYPES.length],
       address_line_1: `${400 + number * 13} Exchange Boulevard`,
       address_line_2: `Building ${String.fromCharCode(65 + number % 6)}`,
       city: number % 3 === 0 ? 'Spartanburg' : number % 2 ? 'Greenville' : 'Anderson',
