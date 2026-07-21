@@ -12,3 +12,40 @@ export function applyPropertyToZanderEntry(entry, propertyId, properties) {
 export function isZanderPropertyAvailable(board, entryId, propertyId) {
   return !board.some((entry) => entry.id !== entryId && entry.propertyId === propertyId);
 }
+
+export function updateZanderRelationship(board, entryId, direction, index, rawValue) {
+  const value = String(rawValue || '').replace(/\D/g, '');
+  const source = board.find((entry) => entry.id === entryId);
+  if (!source || !['in', 'out'].includes(direction)) return board;
+
+  const previousValue = source[direction][index] || '';
+  const updatedBoard = board.map((entry) => {
+    if (entry.id !== entryId) return entry;
+    const values = [...entry[direction]];
+    values[index] = value;
+    if (index === values.length - 1 && value) values.push('');
+    return { ...entry, [direction]: values };
+  });
+
+  if (direction !== 'out' || previousValue === value) return updatedBoard;
+  const updatedSource = updatedBoard.find((entry) => entry.id === entryId);
+
+  return updatedBoard.map((entry) => {
+    let incoming = [...entry.in];
+    let changed = false;
+
+    if (previousValue && previousValue !== value && entry.id === previousValue && !updatedSource.out.includes(previousValue)) {
+      incoming = incoming.map((incomingId) => incomingId === entryId ? '' : incomingId);
+      changed = true;
+    }
+
+    if (value && entry.id === value && !incoming.includes(entryId)) {
+      const availableIndex = incoming.findIndex((incomingId) => !String(incomingId).trim());
+      if (availableIndex === -1) incoming.push(entryId);
+      else incoming[availableIndex] = entryId;
+      changed = true;
+    }
+
+    return changed ? { ...entry, in: incoming } : entry;
+  });
+}

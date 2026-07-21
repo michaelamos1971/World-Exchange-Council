@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable } from '../src/lib/zander.js';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, updateZanderRelationship } from '../src/lib/zander.js';
 
 test('selecting a registered property assigns it and populates Value and Debt', () => {
   const entry = { id: '1', propertyId: '', value: '', debt: '', boot: '5000' };
@@ -26,4 +26,34 @@ test('a property assigned to another Zander table is unavailable', () => {
   assert.equal(isZanderPropertyAvailable(board, '2', 'property-1'), false);
   assert.equal(isZanderPropertyAvailable(board, '1', 'property-1'), true);
   assert.equal(isZanderPropertyAvailable(board, '2', 'property-3'), true);
+});
+
+test('entering a target table in Out automatically adds the source table to target In', () => {
+  const board = [
+    { id: '1', in: ['', '', '', ''], out: ['', '', '', ''] },
+    { id: '2', in: ['', '', '', ''], out: ['', '', '', ''] },
+  ];
+  const updated = updateZanderRelationship(board, '1', 'out', 0, '2');
+  assert.equal(updated[0].out[0], '2');
+  assert.equal(updated[1].in[0], '1');
+});
+
+test('changing an Out target moves its automatic In relationship', () => {
+  const board = [
+    { id: '1', in: ['', '', '', ''], out: ['2', '', '', ''] },
+    { id: '2', in: ['1', '', '', ''], out: ['', '', '', ''] },
+    { id: '3', in: ['', '', '', ''], out: ['', '', '', ''] },
+  ];
+  const updated = updateZanderRelationship(board, '1', 'out', 0, '3');
+  assert.equal(updated[1].in.includes('1'), false);
+  assert.equal(updated[2].in.includes('1'), true);
+});
+
+test('clearing Out removes the corresponding automatic In relationship', () => {
+  const board = [
+    { id: '1', in: ['', '', '', ''], out: ['2', '', '', ''] },
+    { id: '2', in: ['1', '', '', ''], out: ['', '', '', ''] },
+  ];
+  const updated = updateZanderRelationship(board, '1', 'out', 0, '');
+  assert.equal(updated[1].in.includes('1'), false);
 });

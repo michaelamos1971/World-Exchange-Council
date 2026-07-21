@@ -35,7 +35,7 @@ import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable } from './lib/zander';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, updateZanderRelationship } from './lib/zander';
 import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -604,14 +604,7 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
   };
 
   const updateRelationship = (entryId, direction, index, value) => {
-    const cleaned = value.replace(/\D/g, '');
-    setBoard((current) => current.map((entry) => {
-      if (entry.id !== entryId) return entry;
-      const values = [...entry[direction]];
-      values[index] = cleaned;
-      if (index === values.length - 1 && cleaned) values.push('');
-      return { ...entry, [direction]: values };
-    }));
+    setBoard((current) => updateZanderRelationship(current, entryId, direction, index, value));
   };
 
   const addProperty = () => {
@@ -627,7 +620,13 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
         else incoming[availableIndex] = nextId;
         return { ...entry, in: incoming };
       });
-      return [...updated, createZanderEntry(nextNumber)];
+      const newEntry = createZanderEntry(nextNumber);
+      const incomingSources = updated.filter((entry) => entry.out.includes(nextId)).map((entry) => entry.id);
+      incomingSources.forEach((sourceId, index) => {
+        if (index >= newEntry.in.length) newEntry.in.push(sourceId);
+        else newEntry.in[index] = sourceId;
+      });
+      return [...updated, newEntry];
     });
   };
 
