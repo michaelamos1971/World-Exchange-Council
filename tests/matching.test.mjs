@@ -32,3 +32,20 @@ test('does not report cycles longer than four properties', () => {
   assert.equal(result.length, 0);
 });
 
+test('requires each Out table number to appear in the target table In column', () => {
+  const result = findCycles([
+    { id: '1', in: ['2'], out: ['2'] },
+    { id: '2', in: [], out: ['1'] },
+  ]);
+  assert.equal(result.length, 0);
+});
+
+test('finds and deduplicates a three-way In and Out cycle', () => {
+  const result = findCycles([
+    { id: '1', in: ['2'], out: ['3'] },
+    { id: '2', in: ['3'], out: ['1'] },
+    { id: '3', in: ['1'], out: ['2'] },
+  ]);
+  assert.equal(result.length, 1);
+  assert.deepEqual([...result[0]].sort(), ['1', '2', '3']);
+});

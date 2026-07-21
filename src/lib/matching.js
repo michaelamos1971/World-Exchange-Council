@@ -1,6 +1,14 @@
 export function findCycles(entries, maximumLength = 4) {
   const validIds = new Set(entries.map((entry) => entry.id));
-  const edges = new Map(entries.map((entry) => [entry.id, entry.out.filter((id) => validIds.has(id))]));
+  const entriesById = new Map(entries.map((entry) => [entry.id, entry]));
+  const edges = new Map(entries.map((entry) => [entry.id, entry.out
+    .map((id) => String(id).trim())
+    .filter((id) => {
+      if (!validIds.has(id)) return false;
+      const target = entriesById.get(id);
+      if (!Array.isArray(target?.in)) return true;
+      return target.in.map((sourceId) => String(sourceId).trim()).includes(entry.id);
+    })]));
   const found = new Map();
 
   for (const start of edges.keys()) {
@@ -21,4 +29,3 @@ export function findCycles(entries, maximumLength = 4) {
 
   return [...found.values()].sort((a, b) => a.length - b.length);
 }
-

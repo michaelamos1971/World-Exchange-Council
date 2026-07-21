@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   BadgeDollarSign,
@@ -61,12 +61,16 @@ const initialEvents = [
   { id: 'e3', kind: 'Meeting', title: 'July Exchange Roundtable', date: 'July 9, 2026', time: '10:00 AM–12:00 PM', location: 'Council Conference Room', price: 0, capacity: 30, registered: 28, status: 'Completed', contact: 'Marion Cole', phone: '(864) 555-0146' },
 ];
 
-const startingBoard = [
-  { id: '1A', owner: 'Jordan Ellis', property: 'Riverside Office Center', value: 1850000, debt: 620000, boot: 50000, out: ['2A'] },
-  { id: '2A', owner: 'Terry Lawson', property: 'Lake Hartwell Townhomes', value: 1725000, debt: 540000, boot: 25000, out: ['1A'] },
-  { id: '3A', owner: 'Priya Shah', property: 'Clemson Retail Plaza', value: 2100000, debt: 900000, boot: 0, out: ['4A'] },
-  { id: '4A', owner: 'Michael Foster', property: 'West End Apartments', value: 1980000, debt: 710000, boot: 75000, out: ['3A'] },
-];
+const createZanderEntry = (number) => ({
+  id: String(number),
+  value: '',
+  debt: '',
+  boot: '',
+  in: ['', '', '', ''],
+  out: ['', '', '', ''],
+});
+
+const startingBoard = [createZanderEntry(1)];
 
 const startingOffers = [
   { id: 'o1', from: 'Jordan Ellis', to: 'Terry Lawson', offered: 'Riverside Office Center', requested: 'Lake Hartwell Townhomes', boot: 50000, status: 'Awaiting response', visible: '2 parties + admin' },
@@ -125,9 +129,7 @@ function App() {
   const [properties, setProperties] = useState(isSupabaseConfigured ? [] : initialProperties);
   const [events, setEvents] = useState(isSupabaseConfigured ? [] : initialEvents);
   const [offers, setOffers] = useState(isSupabaseConfigured ? [] : startingOffers);
-  const [board, setBoard] = useState(isSupabaseConfigured ? [] : startingBoard);
-  const [boardLocked, setBoardLocked] = useState(false);
-  const [matches, setMatches] = useState([]);
+  const [board, setBoard] = useState(startingBoard);
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const [session, setSession] = useState(isSupabaseConfigured ? undefined : { user: { id: 'demo', email: 'jordan@example.com' } });
@@ -164,13 +166,6 @@ function App() {
     setMobileNav(false);
   };
 
-  const closeBoard = () => {
-    const cycles = findCycles(board);
-    setMatches(cycles);
-    setBoardLocked(true);
-    notify(`Zander closed · ${cycles.length} unique matches found`);
-  };
-
   const content = {
     dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} profileName={profileName} />,
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
@@ -178,7 +173,7 @@ function App() {
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
     'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
-    zander: <ZanderBoard board={board} setBoard={setBoard} locked={boardLocked} matches={matches} role={role} onClose={closeBoard} onEdit={() => { setBoardLocked(false); setMatches([]); notify('Zander reopened for administrator editing'); }} />,
+    zander: <ZanderBoard board={board} setBoard={setBoard} role={role} notify={notify} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
 
@@ -588,36 +583,128 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
   </>;
 }
 
-function ZanderBoard({ board, setBoard, locked, matches, role, onClose, onEdit }) {
-  const incoming = useMemo(() => {
-    const map = Object.fromEntries(board.map((entry) => [entry.id, []]));
-    board.forEach((entry) => entry.out.forEach((target) => map[target]?.push(entry.id)));
-    return map;
-  }, [board]);
+function ZanderBoard({ board, setBoard, role, notify }) {
+  const [phase, setPhase] = useState('adding');
+  const [matches, setMatches] = useState([]);
+  const canEdit = role === 'admin' && phase !== 'locked';
+  const canAdd = role === 'admin' && phase === 'adding';
 
-  const toggleOut = (source, target) => {
-    setBoard(board.map((entry) => entry.id !== source ? entry : { ...entry, out: entry.out.includes(target) ? entry.out.filter((id) => id !== target) : [...entry.out, target] }));
+  const updateFinance = (entryId, field, value) => {
+    const cleaned = value.replace(/[^0-9.]/g, '');
+    setBoard((current) => current.map((entry) => entry.id === entryId ? { ...entry, [field]: cleaned } : entry));
   };
 
+  const updateRelationship = (entryId, direction, index, value) => {
+    const cleaned = value.replace(/\D/g, '');
+    setBoard((current) => current.map((entry) => {
+      if (entry.id !== entryId) return entry;
+      const values = [...entry[direction]];
+      values[index] = cleaned;
+      if (index === values.length - 1 && cleaned) values.push('');
+      return { ...entry, [direction]: values };
+    }));
+  };
+
+  const addProperty = () => {
+    if (!canAdd) return;
+    setBoard((current) => {
+      const nextNumber = Math.max(...current.map((entry) => Number(entry.id)), 0) + 1;
+      const nextId = String(nextNumber);
+      const updated = current.map((entry) => {
+        if (entry.id !== '1') return entry;
+        const incoming = [...entry.in];
+        const availableIndex = incoming.findIndex((value) => !String(value).trim());
+        if (availableIndex === -1) incoming.push(nextId);
+        else incoming[availableIndex] = nextId;
+        return { ...entry, in: incoming };
+      });
+      return [...updated, createZanderEntry(nextNumber)];
+    });
+  };
+
+  const handleBoardAction = () => {
+    if (phase === 'adding') {
+      setPhase('review');
+      notify('Property entry closed. Review the board, then close the Zander.');
+      return;
+    }
+    if (phase === 'review') {
+      const cycles = findCycles(board, 4);
+      setMatches(cycles);
+      setPhase('locked');
+      notify(`Zander closed · ${cycles.length} unique matches found`);
+      return;
+    }
+    setMatches([]);
+    setPhase('review');
+    notify('Zander reopened for administrator editing');
+  };
+
+  const cardPosition = (entry) => {
+    if (board.length < 4) return undefined;
+    const number = Number(entry.id);
+    const positions = {
+      1: [2, 2], 2: [1, 1], 3: [1, 2], 4: [1, 3], 5: [2, 1],
+      6: [2, 3], 7: [3, 1], 8: [3, 2], 9: [3, 3],
+    };
+    const position = positions[number] || [4 + Math.floor((number - 10) / 3), ((number - 10) % 3) + 1];
+    return { gridRow: position[0], gridColumn: position[1] };
+  };
+
+  const actionLabel = phase === 'adding' ? 'Close Property' : phase === 'review' ? 'Close Zander' : 'Edit Zander';
+  const ActionIcon = phase === 'locked' ? Unlock : Lock;
+  const groupedMatches = [2, 3, 4].map((length) => ({ length, matches: matches.filter((match) => match.length === length) }));
+
   return <>
-    <PageHeading eyebrow="Upstate Exchange Meeting · August 14" title="Zander board" copy="Map property interests, balance offers with boot, and identify unique two- to four-way exchanges." action={role === 'admin' ? (locked ? <button className="button secondary" onClick={onEdit}><Unlock size={17} /> Edit Zander</button> : <button className="button primary" onClick={onClose}><Lock size={17} /> Close Zander</button>) : null} />
-    <div className={`board-status ${locked ? 'locked' : ''}`}><span><span className="pulse" />{locked ? 'Board closed and protected' : 'Live administrator workspace'}</span><div><b>{board.length}</b> properties <i /> <b>Maximum 4</b> properties per match</div></div>
-    <div className="zander-layout">
-      <section className="board-area">
-        <div className="board-grid">{board.map((entry) => <article className="zander-card" key={entry.id}>
-          <div className="zander-head"><span className="table-number">{entry.id}</span><div><small>{entry.owner}</small><strong>{entry.property}</strong></div><span className="status success">Active</span></div>
-          <div className="zander-finance"><div><small>Value</small><b>{money(entry.value)}</b></div><div><small>Debt</small><b>{money(entry.debt)}</b></div><div><small>Equity</small><b>{money(entry.value - entry.debt)}</b></div></div>
-          <div className="in-out-grid"><div><label>IN FROM</label><div className="relationship-pills">{incoming[entry.id]?.length ? incoming[entry.id].map((id) => <span key={id}>{id}</span>) : <em>None</em>}</div></div><div><label>OUT TO</label><div className="relationship-pills">{entry.out.length ? entry.out.map((id) => <span key={id}>{id}</span>) : <em>None</em>}</div></div></div>
-          {role === 'admin' && !locked && <div className="relationship-editor"><small>Toggle outgoing interest</small><div>{board.filter((item) => item.id !== entry.id).map((target) => <button key={target.id} className={entry.out.includes(target.id) ? 'selected' : ''} onClick={() => toggleOut(entry.id, target.id)}>{entry.out.includes(target.id) && <Check size={12} />}{target.id}</button>)}</div></div>}
-          <label className="boot-field"><span>Boot</span><span>$</span><input disabled={locked || role !== 'admin'} value={entry.boot} type="number" onChange={(e) => setBoard(board.map((item) => item.id === entry.id ? { ...item, boot: Number(e.target.value) } : item))} /></label>
-        </article>)}</div>
-      </section>
-      <aside className="match-panel">
-        <div className="match-heading"><span><Sparkles size={18} /></span><div><p className="eyebrow">Match report</p><h2>{locked ? `${matches.length} unique matches` : 'Ready to analyze'}</h2></div></div>
-        {!locked ? <div className="empty-matches"><RefreshCw /><p>Close the Zander to lock editing and generate the exchange report.</p></div> : matches.length ? <div className="matches">{matches.map((match, index) => <div className="match" key={match.join('-')}><div><span>{match.length}-WAY</span><b>Match {index + 1}</b></div><div className="cycle">{match.map((id, i) => <span key={id}><b>{id}</b>{i < match.length - 1 && <ArrowRight size={14} />}</span>)}<span><ArrowRight size={14} /><b>{match[0]}</b></span></div><small>Unique property set · reporting order normalized</small></div>)}</div> : <div className="empty-matches"><Search /><p>No complete two- to four-way cycles were found.</p></div>}
-        <div className="matching-rule"><FileText size={16} /><p><strong>Matching rule</strong>Eligibility is based only on complete In/Out cycles. Financial and property details do not restrict a match.</p></div>
-      </aside>
+    <PageHeading
+      eyebrow="Exchange meeting worksheet"
+      title="Zander board"
+      copy="Enter each property table's financial details and table-number relationships. Matches are based only on complete In and Out cycles."
+      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!canAdd} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
+    />
+    <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
+      <span><span className="pulse" />{phase === 'adding' ? 'Adding property tables' : phase === 'review' ? 'Property entry closed · administrator review' : 'Zander closed and protected'}</span>
+      <div><b>{board.length}</b> {board.length === 1 ? 'property' : 'properties'} <i /> <b>Maximum 4</b> properties per match</div>
     </div>
+    <section className="zander-workspace" aria-label="Zander property tables">
+      <div className={`zander-matrix ${board.length < 4 ? 'compact' : ''}`}>
+        {board.map((entry) => {
+          const rowCount = Math.max(4, entry.in.length, entry.out.length);
+          const equity = (Number(entry.value) || 0) - (Number(entry.debt) || 0);
+          return <article className="zander-table-card" style={cardPosition(entry)} key={entry.id}>
+            <div className="zander-table-header"><strong>IN</strong><span aria-label={`Table number ${entry.id}`}>{entry.id}</span><strong>OUT</strong></div>
+            <div className="zander-table-body">
+              {Array.from({ length: rowCount }, (_, index) => {
+                const financeFields = [
+                  { key: 'value', label: 'Value', editable: true },
+                  { key: 'debt', label: 'Debt', editable: true },
+                  { key: 'equity', label: 'Equity', editable: false },
+                  { key: 'boot', label: 'Boot', editable: true },
+                ];
+                const field = financeFields[index];
+                return <div className="zander-table-row" key={`${entry.id}-${index}`}>
+                  <input aria-label={`Table ${entry.id} In row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} />
+                  <div className={`zander-financial-cell ${!field ? 'empty' : ''}`}>
+                    {field && <><label htmlFor={`zander-${entry.id}-${field.key}`}>{field.label}</label><span>$</span>{field.editable ? <input id={`zander-${entry.id}-${field.key}`} aria-label={`Table ${entry.id} ${field.label}`} inputMode="decimal" value={entry[field.key]} disabled={!canEdit} placeholder="—" onChange={(event) => updateFinance(entry.id, field.key, event.target.value)} /> : <output id={`zander-${entry.id}-equity`}>{equity.toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}</output>}</>}
+                  </div>
+                  <input aria-label={`Table ${entry.id} Out row ${index + 1}`} className="relationship-input" inputMode="numeric" value={entry.out[index] || ''} disabled={!canEdit} onChange={(event) => updateRelationship(entry.id, 'out', index, event.target.value)} />
+                </div>;
+              })}
+            </div>
+          </article>;
+        })}
+      </div>
+      <div className="zander-help"><FileText size={17} /><p><strong>How matching works</strong>For a relationship to count, table A's Out number must appear in the matching table's In column. Value, debt, equity, boot, zoning, location, and property type do not affect eligibility.</p></div>
+    </section>
+    <section className={`zander-report ${phase === 'locked' ? 'ready' : ''}`}>
+      <div className="zander-report-heading"><span><Sparkles size={19} /></span><div><p className="eyebrow">Match report</p><h2>{phase === 'locked' ? `${matches.length} unique ${matches.length === 1 ? 'match' : 'matches'}` : 'Report generated when the Zander closes'}</h2></div></div>
+      {phase !== 'locked' ? <div className="zander-report-empty"><RefreshCw /><p>Finish entering property tables, close property entry, and then close the Zander to lock editing and calculate exchanges.</p></div> : <div className="zander-report-groups">
+        {groupedMatches.map((group) => <section className="zander-match-group" key={group.length}>
+          <div className="zander-match-group-title"><h3>{group.length === 2 ? 'Two-way matches' : group.length === 3 ? 'Three-way exchanges' : 'Four-way exchanges'}</h3><span>{group.matches.length}</span></div>
+          {group.matches.length ? <div className="zander-match-list">{group.matches.map((match, index) => <article className="zander-match" key={match.join('-')}><small>Match {index + 1}</small><div className="cycle">{match.map((id) => <span key={id}><b>{id}</b><ArrowRight size={15} /></span>)}<span><b>{match[0]}</b></span></div><p>Equivalent starting points and reverse order are reported only once.</p></article>)}</div> : <p className="no-match-message">No {group.length}-way exchanges found.</p>}
+        </section>)}
+      </div>}
+    </section>
   </>;
 }
 
