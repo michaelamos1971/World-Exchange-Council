@@ -8,6 +8,7 @@ export const toProperty = (row) => ({
   type: row.subtype || row.category,
   addressLine1: row.address_line_1,
   address: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
+  state: row.state || '',
   websiteUrl: row.website_url || null,
   value: Number(row.market_value),
   debt: Number(row.debt),

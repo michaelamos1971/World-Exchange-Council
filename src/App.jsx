@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison } from './lib/offer';
+import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { createEvent, createExchangeProposal, createProperty, createRegistration, loadMemberProperties, loadOfferMembers, loadUsers, loadWorkspace, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -296,15 +297,39 @@ function Events({ events, setEvents, properties, role, setModal, notify, live })
 
 function Properties({ properties, setProperties, setModal, notify }) {
   const [query, setQuery] = useState('');
-  const shown = properties.filter((property) => `${property.title} ${property.address} ${property.type}`.toLowerCase().includes(query.toLowerCase()));
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [filters, setFilters] = useState(EMPTY_PROPERTY_FILTERS);
+  const propertyTypes = [...new Set(properties.map((property) => property.type).filter(Boolean))].sort();
+  const propertyStates = [...new Set(properties.map(getPropertyState).filter(Boolean))].sort();
+  const activeFilterCount = Object.values(filters).filter((value) => value !== '').length;
+  const shown = filterProperties(properties, query, filters);
+  const updateFilter = (name, value) => setFilters((current) => ({ ...current, [name]: value }));
+  const resetFilters = () => setFilters({ ...EMPTY_PROPERTY_FILTERS });
   return <>
     <PageHeading eyebrow="Portfolio" title="My properties" copy="Maintain your holdings and choose which properties to present at each council event." action={<button className="button primary" onClick={() => setModal('property')}><Plus size={17} /> Add property</button>} />
-    <div className="toolbar"><label className="search-field wide"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search properties" placeholder="Search by name, location, or type" /></label><button className="button secondary"><Settings size={16} /> Filters</button></div>
+    <div className="toolbar"><label className="search-field wide"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search properties" placeholder="Search by name, location, or type" /></label><button className={`button secondary ${filtersOpen ? 'active' : ''}`} aria-expanded={filtersOpen} aria-controls="property-filters" onClick={() => setFiltersOpen((open) => !open)}><Settings size={16} /> Filters{activeFilterCount ? <span className="filter-count">{activeFilterCount}</span> : null}</button></div>
+    {filtersOpen && <section className="property-filters" id="property-filters" aria-label="Property filters">
+      <div className="filter-heading"><div><p className="eyebrow">Refine portfolio</p><h2>Filter properties</h2></div><button className="text-button" type="button" onClick={resetFilters} disabled={!activeFilterCount}>Clear all</button></div>
+      <div className="filter-grid">
+        <label>Property Type<select value={filters.type} onChange={(event) => updateFilter('type', event.target.value)}><option value="">All property types</option>{propertyTypes.map((propertyType) => <option key={propertyType} value={propertyType}>{propertyType}</option>)}</select></label>
+        <label>State<select value={filters.state} onChange={(event) => updateFilter('state', event.target.value)}><option value="">All states</option>{propertyStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></label>
+        <label>Motivation<select value={filters.motivation} onChange={(event) => updateFilter('motivation', event.target.value)}><option value="">Any motivation</option>{Array.from({ length: 10 }, (_, index) => <option key={index + 1} value={String(index + 1)}>{index + 1}</option>)}</select></label>
+        <FilterRange label="Value" minName="valueMin" maxName="valueMax" filters={filters} updateFilter={updateFilter} />
+        <FilterRange label="Debt" minName="debtMin" maxName="debtMax" filters={filters} updateFilter={updateFilter} />
+        <FilterRange label="Equity" minName="equityMin" maxName="equityMax" filters={filters} updateFilter={updateFilter} />
+      </div>
+      <div className="filter-results">Showing <strong>{shown.length}</strong> of <strong>{properties.length}</strong> properties</div>
+    </section>}
     <div className="property-grid">{shown.map((property) => <article className="property-card" key={property.id}>
       <div className="property-banner"><div className="building-shape"><Building2 /></div><span className={`status ${property.status === 'Available' ? 'success' : ''}`}>{property.status}</span></div>
       <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p>{property.websiteUrl && <a className="property-website" href={property.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={14} /></a>}<div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta">{property.squareFeet ? <span>{Number(property.squareFeet).toLocaleString('en-US', { maximumFractionDigits: 0 })} sq ft</span> : null}{property.acreage ? <span>{Number(property.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 })} acres</span> : null}{!property.squareFeet && !property.acreage ? <span>{property.size}</span> : null}{property.rent ? <span>{money(property.rent)} / {property.rentPeriod === 'annual' ? 'year' : 'month'}</span> : null}{property.bedrooms ? <span>{property.bedrooms} bedrooms</span> : null}{property.bathrooms ? <span>{property.bathrooms} bathrooms</span> : null}{property.loadingBayDoors ? <span>{property.loadingBayDoors} loading docks</span> : null}{property.rollUpDoors ? <span>{property.rollUpDoors} roll-up doors</span> : null}{property.tenantCount ? <span>{property.tenantCount} tenants</span> : null}<span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><div className="card-actions"><button className="button secondary" onClick={() => setModal({ type: 'property', property })}>Edit Details</button><button className="text-button" onClick={() => setModal({ type: 'property-view', property })}>View Property <ArrowRight size={15} /></button></div></div>
     </article>)}</div>
+    {!shown.length && <div className="property-empty"><Search size={28} /><h2>No properties found</h2><p>Try changing your search or clearing one or more filters.</p><button className="button secondary" onClick={() => { setQuery(''); resetFilters(); }}>Clear search and filters</button></div>}
   </>;
+}
+
+function FilterRange({ label, minName, maxName, filters, updateFilter }) {
+  return <fieldset className="filter-range"><legend>{label}</legend><label><span>Minimum</span><div><b>$</b><input type="number" min="0" step="1000" inputMode="numeric" value={filters[minName]} onChange={(event) => updateFilter(minName, event.target.value)} placeholder="No minimum" /></div></label><label><span>Maximum</span><div><b>$</b><input type="number" min="0" step="1000" inputMode="numeric" value={filters[maxName]} onChange={(event) => updateFilter(maxName, event.target.value)} placeholder="No maximum" /></div></label></fieldset>;
 }
 
 function Offers({ offers, setOffers, setModal, notify }) {
