@@ -8,3 +8,7 @@ export function applyPropertyToZanderEntry(entry, propertyId, properties) {
     debt: property.debt === null || property.debt === undefined ? '' : String(property.debt),
   };
 }
+
+export function isZanderPropertyAvailable(board, entryId, propertyId) {
+  return !board.some((entry) => entry.id !== entryId && entry.propertyId === propertyId);
+}

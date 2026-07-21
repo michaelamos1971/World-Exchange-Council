@@ -35,7 +35,7 @@ import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
-import { applyPropertyToZanderEntry } from './lib/zander';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable } from './lib/zander';
 import { createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -597,7 +597,10 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
   };
 
   const selectProperty = (entryId, propertyId) => {
-    setBoard((current) => current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, properties) : entry));
+    setBoard((current) => {
+      if (propertyId && !isZanderPropertyAvailable(current, entryId, propertyId)) return current;
+      return current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, properties) : entry);
+    });
   };
 
   const updateRelationship = (entryId, direction, index, value) => {
@@ -684,7 +687,10 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
                 <span className="zander-table-number" aria-label={`Table number ${entry.id}`}>{entry.id}</span>
                 <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !properties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
                   <option value="">{properties.length ? 'Select registered property' : 'No registered properties'}</option>
-                  {properties.map((property) => <option key={property.id} value={property.id}>{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}</option>)}
+                  {properties.map((property) => {
+                    const available = isZanderPropertyAvailable(board, entry.id, property.id);
+                    return <option key={property.id} value={property.id} disabled={!available}>{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
+                  })}
                 </select>
               </div>
               <strong>OUT</strong>
