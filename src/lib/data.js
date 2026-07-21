@@ -3,6 +3,7 @@ import { supabase } from './supabase';
 export const toProperty = (row) => ({
   id: row.id,
   title: row.title,
+  description: row.description || '',
   type: row.subtype || row.category,
   addressLine1: row.address_line_1,
   address: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
@@ -115,6 +116,7 @@ export async function updateProperty(propertyId, values) {
     loading_bay_door_count: values.loadingBayDoors || null,
     roll_up_door_count: values.rollUpDoors || null,
     tenant_count: values.tenantCount || null,
+    description: values.description || null,
     address_line_1: values.address,
     website_url: values.websiteUrl || null,
     zoning: values.zoning || null,
