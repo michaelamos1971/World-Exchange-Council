@@ -4,6 +4,7 @@ export const toProperty = (row) => ({
   id: row.id,
   title: row.title,
   type: row.subtype || row.category,
+  addressLine1: row.address_line_1,
   address: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
   websiteUrl: row.website_url || null,
   value: Number(row.market_value),
@@ -93,6 +94,31 @@ export async function createProperty(userId, values) {
     zoning: values.zoning || null,
     status: 'draft',
   }).select('*').single();
+  if (error) throw error;
+  return toProperty(data);
+}
+
+export async function updateProperty(propertyId, values) {
+  const { data, error } = await supabase.from('properties').update({
+    title: values.title,
+    category: values.category,
+    subtype: values.subtype,
+    market_value: values.value,
+    debt: values.debt,
+    noi: values.noi || null,
+    rent_amount: values.rent || null,
+    rent_period: values.rentPeriod || 'monthly',
+    square_feet: values.squareFeet || null,
+    acreage: values.acreage || null,
+    bedroom_count: values.bedrooms || null,
+    bathroom_count: values.bathrooms || null,
+    loading_bay_door_count: values.loadingBayDoors || null,
+    roll_up_door_count: values.rollUpDoors || null,
+    tenant_count: values.tenantCount || null,
+    address_line_1: values.address,
+    website_url: values.websiteUrl || null,
+    zoning: values.zoning || null,
+  }).eq('id', propertyId).select('*').single();
   if (error) throw error;
   return toProperty(data);
 }
