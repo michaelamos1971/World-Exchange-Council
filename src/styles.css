@@ -195,3 +195,7 @@ main { grid-column: 2; min-width: 0; }
 .selection-list label.selected { border-color: #94bdb6; background: #e0eeea; }
 .selection-list label.selected strong { color: var(--teal); }
 .selection-empty { margin: 10px 0 18px; padding: 15px; border-radius: 7px; background: #f0f1ed; color: var(--muted); font-size: 10px; line-height: 1.5; text-align: center; }
+.dashboard-event-empty { min-height: 108px; display: flex; align-items: center; justify-content: center; gap: 12px; color: var(--muted); border-top: 1px solid #e7e9e6; text-align: left; }
+.dashboard-event-empty svg { color: var(--gold); }
+.dashboard-event-empty strong { display: block; color: var(--ink); font-size: 13px; }
+.dashboard-event-empty p { margin: 4px 0 0; font-size: 10px; }

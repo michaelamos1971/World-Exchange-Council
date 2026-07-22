@@ -34,6 +34,7 @@ import {
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
 import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
 import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/recurrence';
+import { getRegisteredUpcomingEvents } from './lib/registration';
 import { emptyPersonalPropertyServiceDraft, isPersonalPropertyServiceDraftComplete } from './lib/personalPropertyServices';
 import { findCycles } from './lib/matching';
 import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
@@ -63,7 +64,7 @@ const initialProperties = [
 
 const initialEvents = [
   ...northAmerican1031Events,
-  { id: 'e1', kind: 'Meeting', title: 'Upstate Exchange Meeting', date: 'August 14, 2026', time: '9:00 AM–1:00 PM', location: '100 South Main St, Anderson, SC', price: 45, capacity: 48, registered: 31, status: 'Open', contact: 'Marion Cole', phone: '(864) 555-0146' },
+  { id: 'e1', kind: 'Meeting', title: 'Upstate Exchange Meeting', date: 'August 14, 2026', time: '9:00 AM–1:00 PM', location: '100 South Main St, Anderson, SC', price: 45, capacity: 48, registered: 31, status: 'Open', contact: 'Marion Cole', phone: '(864) 555-0146', isRegistered: true, registrationStatus: 'registered', participantNumber: 1, selectedPropertyIds: ['p1', 'p2'] },
   { id: 'e2', kind: 'Event', title: 'Fall Property Exchange Forum', date: 'September 22, 2026', time: '8:30 AM–4:00 PM', location: 'Greenville Convention Center', price: 125, capacity: 120, registered: 86, status: 'Open', contact: 'Helen Boyd', phone: '(864) 555-0189' },
   { id: 'e3', kind: 'Meeting', title: 'July Exchange Roundtable', date: 'July 9, 2026', time: '10:00 AM–12:00 PM', location: 'Council Conference Room', price: 0, capacity: 30, registered: 28, status: 'Completed', contact: 'Marion Cole', phone: '(864) 555-0146' },
 ];
@@ -175,7 +176,7 @@ function App() {
   };
 
   const content = {
-    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} profileName={profileName} />,
+    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} onOpenEvent={(event) => setModal({ type: 'event-details', event })} profileName={profileName} />,
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
@@ -269,17 +270,19 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
 }
 
-function Dashboard({ events, properties, offers, onNavigate, profileName }) {
-  const event = events[0] || { date: 'No date scheduled', title: 'Create the first council event', location: 'Location pending' };
+function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profileName }) {
+  const registeredEvents = getRegisteredUpcomingEvents(events);
+  const event = registeredEvents[0] || { date: 'No date scheduled', title: 'No upcoming registrations', location: 'Open the calendar to register' };
+  const selectedPropertyCount = event.selectedPropertyIds?.length || 0;
   return <>
     <section className="welcome-panel">
-      <div><p className="eyebrow light">Council workspace</p><h1>Welcome, {profileName?.split(' ')[0] || 'member'}.</h1><p>{events.length ? 'Your upcoming exchange activity and property portfolio are ready to review.' : 'Your secure workspace is connected. Create the first event or add a property to get started.'}</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review events <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
-      <div className="meeting-ticket"><span className="ticket-label">NEXT MEETING</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>#1</b><span>Properties</span><b>1A · 1B</b></div></div>
+      <div><p className="eyebrow light">Council workspace</p><h1>Welcome, {profileName?.split(' ')[0] || 'member'}.</h1><p>{registeredEvents.length ? 'Your registered meetings, selected properties, and exchange activity are ready to review.' : 'You have no upcoming registrations. Open the calendar to choose a meeting or event.'}</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review events <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
+      <div className="meeting-ticket"><span className="ticket-label">NEXT REGISTERED EVENT</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>{event.participantNumber ? `#${event.participantNumber}` : '—'}</b><span>Properties</span><b>{selectedPropertyCount ? `${selectedPropertyCount} selected` : 'None selected'}</b></div></div>
     </section>
 
     <section className="metric-grid">
       <Metric icon={Building2} label="My properties" value={properties.length} note={`${properties.filter((property) => property.status === 'Available').length} available for exchange`} tone="teal" />
-      <Metric icon={CalendarDays} label="Upcoming events" value={events.filter((eventItem) => eventItem.status === 'Open').length} note="Live council calendar" tone="gold" />
+      <Metric icon={CalendarDays} label="Upcoming events" value={registeredEvents.length} note="Your registered meetings and events" tone="gold" />
       <Metric icon={Handshake} label="Active offers" value={offers.length} note="Private party-only records" tone="blue" />
       <Metric icon={CircleDollarSign} label="Listed equity" value={money(properties.reduce((sum, p) => sum + p.value - p.debt, 0))} note="Across active holdings" tone="green" />
     </section>
@@ -287,7 +290,7 @@ function Dashboard({ events, properties, offers, onNavigate, profileName }) {
     <section className="dashboard-grid">
       <div className="panel span-2">
         <div className="panel-heading"><div><p className="eyebrow">Upcoming</p><h2>Meetings & events</h2></div><button className="text-button" onClick={() => onNavigate('events')}>View calendar <ArrowRight size={15} /></button></div>
-        <div className="event-list">{events.slice(0, 2).map((item) => <div className="event-row" key={item.id}><div className="date-tile"><b>{item.date.split(' ')[1].replace(',', '')}</b><span>{item.date.split(' ')[0].slice(0, 3)}</span></div><div className="event-main"><span className="tag">{item.kind}</span><h3>{item.title}</h3><p>{item.time} · {item.location}</p></div><div className="event-capacity">{item.isExternal ? <small>Organizer registration</small> : <><small>{item.registered} of {item.capacity} registered</small><div className="progress"><i style={{ width: `${item.registered / item.capacity * 100}%` }} /></div></>}</div><button className="icon-button small" onClick={() => onNavigate('events')}><ArrowRight size={17} /></button></div>)}</div>
+        <div className="event-list">{registeredEvents.slice(0, 2).map((item) => <div className="event-row" key={item.id}><div className="date-tile"><b>{item.date.split(' ')[1].replace(',', '')}</b><span>{item.date.split(' ')[0].slice(0, 3)}</span></div><div className="event-main"><span className="tag">{item.kind}</span><h3>{item.title}</h3><p>{item.time} · {item.location}</p></div><div className="event-capacity"><small>{item.selectedPropertyIds?.length || 0} {item.selectedPropertyIds?.length === 1 ? 'property' : 'properties'} selected</small></div><button className="icon-button small" aria-label={`Open ${item.title}`} onClick={() => onOpenEvent(item)}><ArrowRight size={17} /></button></div>)}{!registeredEvents.length && <div className="dashboard-event-empty"><CalendarDays size={25} /><div><strong>No upcoming registrations</strong><p>Open the calendar to register for a meeting or event.</p></div></div>}</div>
       </div>
       <div className="panel quick-panel">
         <div className="panel-heading"><div><p className="eyebrow">At a glance</p><h2>Exchange readiness</h2></div></div>
@@ -855,7 +858,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const isCommercial = propertyType === 'Commercial';
   const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
   const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
-  const registrationProperties = properties.filter((property) => property.status !== 'Draft' && (!live || property.ownerId === userId));
+  const registrationProperties = properties.filter((property) => !live || property.ownerId === userId);
   const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredProperty, requestedProperty);
 
   const toggleRegistrationProperty = (propertyId) => setSelectedRegistrationPropertyIds((selected) => selected.includes(propertyId) ? selected.filter((id) => id !== propertyId) : [...selected, propertyId]);
@@ -947,7 +950,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           notify(councilEvents.length > 1 ? `${councilEvents.length} recurring events published` : 'Council event published');
         } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
           const registration = await createRegistration(userId, selectedEvent, selectedRegistrationPropertyIds);
-          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (registration.alreadyRegistered ? 0 : 1), registrationStatus: registration.status, isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
+          setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (registration.alreadyRegistered ? 0 : 1), registrationStatus: registration.status, participantNumber: registration.participant_number, isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
           notify(registration.alreadyRegistered ? 'Property selections updated.' : registration.restored ? 'Registration restored and properties saved.' : selectedEvent.price ? 'Registration and properties saved. Payment is pending.' : 'Registration and properties confirmed.');
         } else if (type === 'offer') {
           if (!offeredProperty || !requestedProperty || !recipientId) throw new Error('Select both parties and both properties before sending the offer.');
@@ -1006,7 +1009,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         return;
       }
     } else if (type === 'register' || (type === 'event-details' && eventRegistrationOpen)) {
-      setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (item.isRegistered ? 0 : 1), registrationStatus: selectedEvent.price ? 'pending_payment' : 'registered', isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
+      setEvents(events.map((item) => item.id === selectedEvent.id ? { ...item, registered: item.registered + (item.isRegistered ? 0 : 1), registrationStatus: selectedEvent.price ? 'pending_payment' : 'registered', participantNumber: item.participantNumber || 1, isRegistered: true, selectedPropertyIds: selectedRegistrationPropertyIds } : item));
       notify(selectedEvent.isRegistered ? 'Property selections updated.' : 'Registration and properties confirmed.');
     } else if (type === 'offer') {
       if (!offeredProperty || !requestedProperty || !recipientId) {
@@ -1063,7 +1066,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       {selectedProperty.websiteUrl && <a className="property-view-link" href={selectedProperty.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={15} /></a>}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}
-    {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select the properties you want presented at this meeting. Property selection is optional and can be updated later.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any available properties. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
+    {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select any of your properties you want presented at this meeting. You can return to this event later to add or remove properties.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity · {property.status}</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any properties registered to your account. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
       <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
       <div className="form-grid">

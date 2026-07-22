@@ -53,6 +53,7 @@ export const toEvent = (row) => ({
   recurrenceSeriesId: row.recurrence_series_id || null,
   recurrenceLabel: recurrenceLabel(row.recurrence_frequency, row.recurrence_day_of_week, row.recurrence_week_of_month, row.recurrence_ends_on),
   registrationStatus: row.user_registration?.status || null,
+  participantNumber: row.user_registration?.participant_number || null,
   isRegistered: isActiveEventRegistration(row.user_registration?.status),
   raw: row,
 });
