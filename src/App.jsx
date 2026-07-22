@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
+import { boardEventsForRole } from './lib/boardEvents';
 import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
 import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/recurrence';
 import { getRegisteredUpcomingEvents } from './lib/registration';
@@ -42,7 +43,7 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -50,8 +51,8 @@ const navItems = [
   { id: 'events', label: 'Meetings & events', icon: CalendarDays },
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'offers', label: 'Exchange offers', icon: Handshake },
-  { id: 'cash-paper', label: 'Cash and Paper', icon: WalletCards, admin: true },
-  { id: 'personal-property-services', label: 'Personal Property and Services', icon: PackageOpen, admin: true },
+  { id: 'cash-paper', label: 'Cash and Paper', icon: WalletCards },
+  { id: 'personal-property-services', label: 'Personal Property and Services', icon: PackageOpen },
   { id: 'zander', label: 'Zander board', icon: ClipboardCheck },
   { id: 'admin', label: 'Administration', icon: ShieldCheck, admin: true },
 ];
@@ -180,9 +181,9 @@ function App() {
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
-    'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
-    'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} />,
-    zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} role={role} notify={notify} />,
+    'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
+    'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
+    zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} events={events} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
   }[active];
 
@@ -217,7 +218,7 @@ function App() {
           <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setMobileNav(!mobileNav)}><Menu /></button>
           <div className="topbar-title"><span>WEC member portal</span><strong>{navItems.find((item) => item.id === active)?.label}</strong></div>
           <div className="topbar-actions">
-            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && ['admin', 'cash-paper', 'personal-property-services'].includes(active)) setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
+            {isSupabaseConfigured ? <span className="live-badge"><span /> Live database</span> : <label className="role-switch"><span>View as</span><select value={role} onChange={(e) => { setRole(e.target.value); if (e.target.value === 'member' && active === 'admin') setActive('dashboard'); }}><option value="admin">Administrator</option><option value="member">Member</option></select></label>}
             <button className="icon-button" aria-label="Search"><Search size={19} /></button>
             <button className="icon-button" aria-label="Sign out" onClick={() => isSupabaseConfigured && supabase.auth.signOut()}><LogOut size={19} /></button>
           </div>
@@ -268,6 +269,14 @@ function AuthScreen() {
 
 function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
+}
+
+function EventBoardSelector({ events, role, selectedEventId, onChange, loading = false }) {
+  const availableEvents = boardEventsForRole(events, role);
+  return <section className="event-board-selector">
+    <div><p className="eyebrow">Meeting record</p><h2>{role === 'admin' ? 'Choose the meeting or event' : 'Your registered meetings and events'}</h2><p>{role === 'admin' ? 'All information entered below will be saved with this meeting or event.' : 'Choose a registration to revisit the information recorded for that meeting or event.'}</p></div>
+    <label>Meeting or event<select value={selectedEventId} onChange={(event) => onChange(event.target.value)} disabled={loading || !availableEvents.length}><option value="">{availableEvents.length ? 'Select a meeting or event' : role === 'admin' ? 'No meetings or events available' : 'No registered meetings or events'}</option>{availableEvents.map((event) => <option key={event.id} value={event.id}>{event.title} — {event.date}</option>)}</select></label>
+  </section>;
 }
 
 function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profileName }) {
@@ -402,7 +411,9 @@ function Offers({ offers, setOffers, setModal, notify }) {
   </>;
 }
 
-function CashAndPaper({ live, notify, adminUserId }) {
+function CashAndPaper({ live, notify, adminUserId, events, role }) {
+  const availableEvents = boardEventsForRole(events, role);
+  const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyCashPaperDraft);
@@ -412,27 +423,48 @@ function CashAndPaper({ live, notify, adminUserId }) {
   const [editDraft, setEditDraft] = useState(emptyCashPaperDraft);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
+  const isAdmin = role === 'admin';
 
   useEffect(() => {
-    if (!live) return;
-    Promise.all([loadUsers(), loadCashPaperEntries()])
-      .then(([loadedUsers, loadedEntries]) => {
-        setUsers(loadedUsers.filter((user) => user.isActive));
-        setEntries(loadedEntries);
-      })
-      .catch((loadError) => setError(loadError.message || 'Unable to load cash and paper entries.'))
+    if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
+  }, [availableEvents, selectedEventId]);
+
+  useEffect(() => {
+    if (!live || !isAdmin) return;
+    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
+  }, [live, isAdmin]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setDraft(emptyCashPaperDraft());
+    if (!selectedEventId) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    if (!live) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    loadCashPaperEntries(selectedEventId)
+      .then(setEntries)
+      .catch((loadError) => setError(loadError.message || 'Unable to load cash and paper entries for this event.'))
       .finally(() => setLoading(false));
-  }, [live]);
+  }, [live, selectedEventId]);
 
   const saveDraft = async (nextDraft) => {
-    if (!isCashPaperDraftComplete(nextDraft) || saving) return;
+    if (!isAdmin || !selectedEventId || !isCashPaperDraftComplete(nextDraft) || saving) return;
     setSaving(true);
     setError('');
     try {
       const selectedUser = users.find((user) => user.id === nextDraft.userId);
+      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
       const entry = live
-        ? await createCashPaperEntry(adminUserId, nextDraft)
-        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(nextDraft.amount), instrument: nextDraft.instrument, notes: nextDraft.notes.trim() };
+        ? await createCashPaperEntry(adminUserId, selectedEventId, values)
+        : { id: String(entries.length + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, amount: Number(nextDraft.amount), instrument: nextDraft.instrument, notes: nextDraft.notes.trim() };
       setEntries((current) => [...current, entry]);
       setDraft(emptyCashPaperDraft());
       notify(`${entry.name}'s ${entry.instrument} entry was added`);
@@ -469,9 +501,10 @@ function CashAndPaper({ live, notify, adminUserId }) {
     setError('');
     try {
       const selectedUser = users.find((user) => user.id === editDraft.userId);
+      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
       const updatedEntry = live
-        ? await updateCashPaperEntry(editingId, editDraft)
-        : { id: editingId, userId: editDraft.userId, name: selectedUser?.fullName || 'Council member', amount: Number(editDraft.amount), instrument: editDraft.instrument, notes: editDraft.notes.trim() };
+        ? await updateCashPaperEntry(editingId, values)
+        : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, amount: Number(editDraft.amount), instrument: editDraft.instrument, notes: editDraft.notes.trim() };
       setEntries((current) => current.map((entry) => entry.id === editingId ? updatedEntry : entry));
       cancelEditing();
       notify('Cash and Paper entry updated');
@@ -483,14 +516,15 @@ function CashAndPaper({ live, notify, adminUserId }) {
   };
 
   return <>
-    <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy="Record the cash or paper each council member has available to support an exchange." />
+    <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy={isAdmin ? 'Record the cash or paper available for a specific meeting or event.' : 'Revisit the cash and paper information recorded for meetings and events you attended.'} />
+    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
     {error && <div className="error-banner"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
-      <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
+      <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
         <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
-          {entries.map((entry) => editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
+          {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
             <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Amount for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.amount} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, amount: event.target.value }))} /></label></td>
@@ -498,24 +532,27 @@ function CashAndPaper({ live, notify, adminUserId }) {
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td><button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button></td>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button> : <span className="status">View only</span>}</td>
           </tr>)}
-          <tr className="cash-paper-entry-row">
+          {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
             <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
             <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving || editingId !== null} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
             <td><span className="new-row-id">Auto-save</span></td>
-          </tr>
+          </tr>}
         </tbody>
       </table></div>
-      <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>
+      {!loading && selectedEventId && !entries.length && !isAdmin && <div className="empty-table">No Cash and Paper entries have been recorded for this meeting or event.</div>}
+      {isAdmin && <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>}
     </div>
   </>;
 }
 
-function PersonalPropertyServices({ live, notify, adminUserId }) {
+function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
+  const availableEvents = boardEventsForRole(events, role);
+  const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
@@ -525,27 +562,48 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
   const [editDraft, setEditDraft] = useState(emptyPersonalPropertyServiceDraft);
   const [updating, setUpdating] = useState(false);
   const [error, setError] = useState('');
+  const isAdmin = role === 'admin';
 
   useEffect(() => {
-    if (!live) return;
-    Promise.all([loadUsers(), loadPersonalPropertyServiceEntries()])
-      .then(([loadedUsers, loadedEntries]) => {
-        setUsers(loadedUsers.filter((user) => user.isActive));
-        setEntries(loadedEntries);
-      })
-      .catch((loadError) => setError(loadError.message || 'Unable to load personal property and services entries.'))
+    if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
+  }, [availableEvents, selectedEventId]);
+
+  useEffect(() => {
+    if (!live || !isAdmin) return;
+    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
+  }, [live, isAdmin]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setDraft(emptyPersonalPropertyServiceDraft());
+    if (!selectedEventId) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    if (!live) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    loadPersonalPropertyServiceEntries(selectedEventId)
+      .then(setEntries)
+      .catch((loadError) => setError(loadError.message || 'Unable to load Personal Property and Services entries for this event.'))
       .finally(() => setLoading(false));
-  }, [live]);
+  }, [live, selectedEventId]);
 
   const saveDraft = async (nextDraft) => {
-    if (!isPersonalPropertyServiceDraftComplete(nextDraft) || saving) return;
+    if (!isAdmin || !selectedEventId || !isPersonalPropertyServiceDraftComplete(nextDraft) || saving) return;
     setSaving(true);
     setError('');
     try {
       const selectedUser = users.find((user) => user.id === nextDraft.userId);
+      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
       const entry = live
-        ? await createPersonalPropertyServiceEntry(adminUserId, nextDraft)
-        : { id: String(entries.length + 1), userId: nextDraft.userId, name: selectedUser?.fullName || 'Council member', value: Number(nextDraft.value), resourceType: nextDraft.resourceType, notes: nextDraft.notes.trim() };
+        ? await createPersonalPropertyServiceEntry(adminUserId, selectedEventId, values)
+        : { id: String(entries.length + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, value: Number(nextDraft.value), resourceType: nextDraft.resourceType, notes: nextDraft.notes.trim() };
       setEntries((current) => [...current, entry]);
       setDraft(emptyPersonalPropertyServiceDraft());
       notify(`${entry.name}'s ${entry.resourceType === 'service' ? 'service' : 'personal property'} entry was added`);
@@ -580,9 +638,10 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
     setError('');
     try {
       const selectedUser = users.find((user) => user.id === editDraft.userId);
+      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
       const updatedEntry = live
-        ? await updatePersonalPropertyServiceEntry(editingId, editDraft)
-        : { id: editingId, userId: editDraft.userId, name: selectedUser?.fullName || 'Council member', value: Number(editDraft.value), resourceType: editDraft.resourceType, notes: editDraft.notes.trim() };
+        ? await updatePersonalPropertyServiceEntry(editingId, values)
+        : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, value: Number(editDraft.value), resourceType: editDraft.resourceType, notes: editDraft.notes.trim() };
       setEntries((current) => current.map((entry) => entry.id === editingId ? updatedEntry : entry));
       cancelEditing();
       notify('Personal Property and Services entry updated');
@@ -594,14 +653,15 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
   };
 
   return <>
-    <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy="Record the personal property or services each council member has available to support an exchange." />
+    <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy={isAdmin ? 'Record personal property and services for a specific meeting or event.' : 'Revisit the personal property and services recorded for meetings and events you attended.'} />
+    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
     {error && <div className="error-banner"><strong>Personal Property and Services needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
-      <div className="panel-heading"><div><p className="eyebrow">Administrator worksheet</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
+      <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
         <thead><tr><th>ID</th><th>Name</th><th>Value</th><th>Personal Property or Service</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
-          {entries.map((entry) => editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
+          {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
             <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Value for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.value} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, value: event.target.value }))} /></label></td>
@@ -609,28 +669,86 @@ function PersonalPropertyServices({ live, notify, adminUserId }) {
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Describe the property or service" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td><button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button></td>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button> : <span className="status">View only</span>}</td>
           </tr>)}
-          <tr className="cash-paper-entry-row">
+          {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
             <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Value" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.value} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('value', event.target.value)} /></label></td>
             <td><select aria-label="Personal Property or Service" value={draft.resourceType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('resourceType', event.target.value)}><option value="" disabled>Select one</option><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Describe the property or service" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
             <td><span className="new-row-id">Auto-save</span></td>
-          </tr>
+          </tr>}
         </tbody>
       </table></div>
-      <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>
+      {!loading && selectedEventId && !entries.length && !isAdmin && <div className="empty-table">No Personal Property and Services entries have been recorded for this meeting or event.</div>}
+      {isAdmin && <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>}
     </div>
   </>;
 }
 
-function ZanderBoard({ board, setBoard, properties, role, notify }) {
+function ZanderBoard({ board, setBoard, properties, events, role, live, adminUserId, notify }) {
+  const availableEvents = boardEventsForRole(events, role);
+  const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
+  const [boardProperties, setBoardProperties] = useState(live ? [] : properties);
   const [phase, setPhase] = useState('adding');
   const [matches, setMatches] = useState([]);
+  const [loading, setLoading] = useState(live);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
   const canEdit = role === 'admin' && phase !== 'locked';
   const canAdd = role === 'admin' && phase === 'adding';
+  const selectableProperties = live ? boardProperties : properties;
+
+  useEffect(() => {
+    if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
+  }, [availableEvents, selectedEventId]);
+
+  useEffect(() => {
+    if (!selectedEventId) {
+      setBoard(startingBoard);
+      setBoardProperties([]);
+      setMatches([]);
+      setPhase('adding');
+      setLoading(false);
+      return;
+    }
+    if (!live) {
+      setBoard(startingBoard);
+      setBoardProperties(properties);
+      setMatches([]);
+      setPhase('adding');
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    Promise.all([loadZanderBoard(selectedEventId), loadEventBoardProperties(selectedEventId)])
+      .then(([savedBoard, eventProperties]) => {
+        setBoard(savedBoard.board.length ? savedBoard.board : startingBoard);
+        setBoardProperties(eventProperties);
+        setPhase(savedBoard.phase);
+        setMatches(savedBoard.matches);
+      })
+      .catch((loadError) => setError(loadError.message || 'Unable to load the Zander board for this event.'))
+      .finally(() => setLoading(false));
+  }, [live, selectedEventId]);
+
+  const persistBoard = async (nextBoard = board, nextPhase = phase, nextMatches = matches) => {
+    if (role !== 'admin' || !selectedEventId || saving) return false;
+    if (!live) return true;
+    setSaving(true);
+    setError('');
+    try {
+      await saveZanderBoard(adminUserId, selectedEventId, nextBoard, nextPhase, nextMatches);
+      return true;
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save this Zander board.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const updateFinance = (entryId, field, value) => {
     const cleaned = value.replace(/[^0-9.]/g, '');
@@ -640,7 +758,7 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
   const selectProperty = (entryId, propertyId) => {
     setBoard((current) => {
       if (propertyId && !isZanderPropertyAvailable(current, entryId, propertyId)) return current;
-      return current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, properties) : entry);
+      return current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, selectableProperties) : entry);
     });
   };
 
@@ -677,22 +795,29 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
     });
   };
 
-  const handleBoardAction = () => {
+  const handleBoardAction = async () => {
     if (phase === 'adding') {
+      if (!await persistBoard(board, 'review', [])) return;
       setPhase('review');
       notify('Property entry closed. Review the board, then close the Zander.');
       return;
     }
     if (phase === 'review') {
       const cycles = findCycles(board, 4);
+      if (!await persistBoard(board, 'locked', cycles)) return;
       setMatches(cycles);
       setPhase('locked');
       notify(`Zander closed · ${cycles.length} unique matches found`);
       return;
     }
+    if (!await persistBoard(board, 'review', [])) return;
     setMatches([]);
     setPhase('review');
     notify('Zander reopened for administrator editing');
+  };
+
+  const saveCurrentBoard = async () => {
+    if (await persistBoard()) notify('Zander board saved with this meeting or event');
   };
 
   const cardPosition = (entry) => {
@@ -714,9 +839,11 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
     <PageHeading
       eyebrow="Exchange meeting worksheet"
       title="Zander board"
-      copy="Enter each property table's financial details and table-number relationships. Matches are based only on complete In and Out cycles."
-      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!canAdd} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
+      copy={role === 'admin' ? "Enter and save each meeting's property tables and table-number relationships." : 'Revisit the saved Zander board for meetings and events you attended.'}
+      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
     />
+    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
+    {error && <div className="error-banner"><strong>Zander board needs attention.</strong><span>{error}</span></div>}
     <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
       <span><span className="pulse" />{phase === 'adding' ? 'Adding property tables' : phase === 'review' ? 'Property entry closed · administrator review' : 'Zander closed and protected'}</span>
       <div><b>{board.length}</b> {board.length === 1 ? 'property' : 'properties'} <i /> <b>Maximum 4</b> properties per match</div>
@@ -731,9 +858,9 @@ function ZanderBoard({ board, setBoard, properties, role, notify }) {
               <strong>IN</strong>
               <div className="zander-table-property">
                 <span className="zander-table-number" aria-label={`Table number ${entry.id}`}>{entry.id}</span>
-                <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !properties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
-                  <option value="">{properties.length ? 'Select registered property' : 'No registered properties'}</option>
-                  {properties.map((property) => {
+                <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !selectableProperties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
+                  <option value="">{selectableProperties.length ? 'Select event property' : 'No properties registered for this event'}</option>
+                  {selectableProperties.map((property) => {
                     const available = isZanderPropertyAvailable(board, entry.id, property.id);
                     return <option key={property.id} value={property.id} disabled={!available}>{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
                   })}

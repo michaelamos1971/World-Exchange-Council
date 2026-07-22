@@ -285,30 +285,34 @@ export async function cancelRegistration(userId, eventId) {
 
 const toCashPaperEntry = (row) => ({
   id: String(row.id),
+  eventId: row.event_id,
   userId: row.user_id,
-  name: row.user?.full_name || 'Council member',
+  name: row.name_snapshot || 'Council member',
   amount: Number(row.amount),
   instrument: row.instrument,
   notes: row.notes || '',
 });
 
-export async function loadCashPaperEntries() {
+export async function loadCashPaperEntries(eventId) {
   const { data, error } = await supabase
     .from('cash_paper_entries')
-    .select('id, user_id, amount, instrument, notes, user:profiles!cash_paper_entries_user_id_fkey(full_name)')
+    .select('id, event_id, user_id, name_snapshot, amount, instrument, notes')
+    .eq('event_id', eventId)
     .order('id', { ascending: true });
   if (error) throw error;
   return (data || []).map(toCashPaperEntry);
 }
 
-export async function createCashPaperEntry(adminUserId, values) {
+export async function createCashPaperEntry(adminUserId, eventId, values) {
   const { data, error } = await supabase.from('cash_paper_entries').insert({
+    event_id: eventId,
     user_id: values.userId,
+    name_snapshot: values.name,
     amount: Number(values.amount),
     instrument: values.instrument,
     notes: values.notes?.trim() || null,
     created_by: adminUserId,
-  }).select('id, user_id, amount, instrument, notes, user:profiles!cash_paper_entries_user_id_fkey(full_name)').single();
+  }).select('id, event_id, user_id, name_snapshot, amount, instrument, notes').single();
   if (error) throw error;
   return toCashPaperEntry(data);
 }
@@ -316,37 +320,42 @@ export async function createCashPaperEntry(adminUserId, values) {
 export async function updateCashPaperEntry(entryId, values) {
   const { data, error } = await supabase.from('cash_paper_entries').update({
     user_id: values.userId,
+    name_snapshot: values.name,
     amount: Number(values.amount),
     instrument: values.instrument,
     notes: values.notes?.trim() || null,
-  }).eq('id', entryId).select('id, user_id, amount, instrument, notes, user:profiles!cash_paper_entries_user_id_fkey(full_name)').single();
+  }).eq('id', entryId).select('id, event_id, user_id, name_snapshot, amount, instrument, notes').single();
   if (error) throw error;
   return toCashPaperEntry(data);
 }
 
 const toPersonalPropertyServiceEntry = (row) => ({
   id: String(row.id),
+  eventId: row.event_id,
   userId: row.user_id,
-  name: row.user?.full_name || 'Council member',
+  name: row.name_snapshot || 'Council member',
   value: Number(row.value),
   resourceType: row.resource_type,
   notes: row.notes || '',
 });
 
-const personalPropertyServiceSelect = 'id, user_id, value, resource_type, notes, user:profiles!personal_property_service_entries_user_id_fkey(full_name)';
+const personalPropertyServiceSelect = 'id, event_id, user_id, name_snapshot, value, resource_type, notes';
 
-export async function loadPersonalPropertyServiceEntries() {
+export async function loadPersonalPropertyServiceEntries(eventId) {
   const { data, error } = await supabase
     .from('personal_property_service_entries')
     .select(personalPropertyServiceSelect)
+    .eq('event_id', eventId)
     .order('id', { ascending: true });
   if (error) throw error;
   return (data || []).map(toPersonalPropertyServiceEntry);
 }
 
-export async function createPersonalPropertyServiceEntry(adminUserId, values) {
+export async function createPersonalPropertyServiceEntry(adminUserId, eventId, values) {
   const { data, error } = await supabase.from('personal_property_service_entries').insert({
+    event_id: eventId,
     user_id: values.userId,
+    name_snapshot: values.name,
     value: Number(values.value),
     resource_type: values.resourceType,
     notes: values.notes?.trim() || null,
@@ -359,10 +368,60 @@ export async function createPersonalPropertyServiceEntry(adminUserId, values) {
 export async function updatePersonalPropertyServiceEntry(entryId, values) {
   const { data, error } = await supabase.from('personal_property_service_entries').update({
     user_id: values.userId,
+    name_snapshot: values.name,
     value: Number(values.value),
     resource_type: values.resourceType,
     notes: values.notes?.trim() || null,
   }).eq('id', entryId).select(personalPropertyServiceSelect).single();
   if (error) throw error;
   return toPersonalPropertyServiceEntry(data);
+}
+
+export async function loadEventBoardProperties(eventId) {
+  const { data, error } = await supabase
+    .from('event_properties')
+    .select('id, property_id, display_code, property_snapshot')
+    .eq('event_id', eventId)
+    .order('display_code', { ascending: true });
+  if (error) throw error;
+  return (data || []).map((row) => ({
+    id: row.property_id,
+    eventPropertyId: row.id,
+    eventDisplayCode: row.display_code,
+    title: row.property_snapshot?.title || `Property ${row.display_code}`,
+    value: Number(row.property_snapshot?.market_value || 0),
+    debt: Number(row.property_snapshot?.debt || 0),
+    ownerName: row.property_snapshot?.owner_name || '',
+  }));
+}
+
+export async function loadZanderBoard(eventId) {
+  const { data, error } = await supabase
+    .from('zander_boards')
+    .select('id, workflow_phase, board_data, match_data')
+    .eq('event_id', eventId)
+    .maybeSingle();
+  if (error) throw error;
+  return {
+    id: data?.id || null,
+    phase: data?.workflow_phase || 'adding',
+    board: Array.isArray(data?.board_data) ? data.board_data : [],
+    matches: Array.isArray(data?.match_data) ? data.match_data : [],
+  };
+}
+
+export async function saveZanderBoard(adminUserId, eventId, board, phase, matches) {
+  const { data, error } = await supabase.from('zander_boards').upsert({
+    event_id: eventId,
+    created_by: adminUserId,
+    status: phase === 'locked' ? 'locked' : 'draft',
+    workflow_phase: phase,
+    board_data: board,
+    match_data: matches,
+    locked_at: phase === 'locked' ? new Date().toISOString() : null,
+    locked_by: phase === 'locked' ? adminUserId : null,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'event_id' }).select('id, workflow_phase, board_data, match_data').single();
+  if (error) throw error;
+  return data;
 }
