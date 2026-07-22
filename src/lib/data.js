@@ -145,19 +145,14 @@ export async function loadMemberProperties(userId) {
   }));
 }
 
-export async function createExchangeProposal(userId, values) {
-  const { data, error } = await supabase.from('property_exchange_offers').insert({
-    initiated_by: userId,
-    recipient_id: values.recipientId,
-    offered_property_id: values.offeredPropertyId,
-    requested_property_id: values.requestedPropertyId,
-    ours_value: values.oursValue,
-    ours_debt: values.oursDebt,
-    theirs_value: values.theirsValue,
-    theirs_debt: values.theirsDebt,
-    ours_notes: values.oursNotes || null,
-    theirs_notes: values.theirsNotes || null,
-  }).select('*').single();
+export async function createExchangeProposal(_userId, values) {
+  const { data, error } = await supabase.rpc('create_property_exchange_offer', {
+    p_recipient_id: values.recipientId,
+    p_offered_property_id: values.offeredPropertyId,
+    p_requested_property_id: values.requestedPropertyId,
+    p_ours_notes: values.oursNotes || null,
+    p_theirs_notes: values.theirsNotes || null,
+  });
   if (error) throw error;
   return data;
 }
