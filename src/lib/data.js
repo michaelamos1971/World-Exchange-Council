@@ -372,6 +372,55 @@ export async function updatePersonalPropertyServiceEntry(entryId, values) {
   return toPersonalPropertyServiceEntry(data);
 }
 
+const toHaveWantEntry = (row) => ({
+  id: String(row.id),
+  eventId: row.event_id,
+  userId: row.user_id,
+  name: row.name_snapshot || 'Council member',
+  description: row.description,
+  entryType: row.entry_type,
+  notes: row.notes || '',
+});
+
+const haveWantSelect = 'id, event_id, user_id, name_snapshot, description, entry_type, notes';
+
+export async function loadHaveWantEntries(eventId) {
+  const { data, error } = await supabase
+    .from('have_want_entries')
+    .select(haveWantSelect)
+    .eq('event_id', eventId)
+    .order('id', { ascending: true });
+  if (error) throw error;
+  return (data || []).map(toHaveWantEntry);
+}
+
+export async function createHaveWantEntry(adminUserId, eventId, values) {
+  const { data, error } = await supabase.from('have_want_entries').insert({
+    event_id: eventId,
+    user_id: values.userId,
+    name_snapshot: values.name,
+    description: values.description.trim(),
+    entry_type: values.entryType,
+    notes: values.notes?.trim() || null,
+    created_by: adminUserId,
+  }).select(haveWantSelect).single();
+  if (error) throw error;
+  return toHaveWantEntry(data);
+}
+
+export async function updateHaveWantEntry(entryId, values) {
+  const { data, error } = await supabase.from('have_want_entries').update({
+    user_id: values.userId,
+    name_snapshot: values.name,
+    description: values.description.trim(),
+    entry_type: values.entryType,
+    notes: values.notes?.trim() || null,
+    updated_at: new Date().toISOString(),
+  }).eq('id', entryId).select(haveWantSelect).single();
+  if (error) throw error;
+  return toHaveWantEntry(data);
+}
+
 export async function loadEventBoardProperties(eventId) {
   const { data, error } = await supabase
     .from('event_properties')

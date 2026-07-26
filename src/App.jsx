@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  ArrowLeftRight,
   BadgeDollarSign,
   Building2,
   CalendarDays,
@@ -32,6 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
+import { emptyHaveWantDraft, isHaveWantDraftComplete } from './lib/haveWant';
 import { boardEventsForRole } from './lib/boardEvents';
 import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
 import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/recurrence';
@@ -43,7 +45,7 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -52,6 +54,7 @@ const navItems = [
   { id: 'properties', label: 'Properties', icon: Building2 },
   { id: 'offers', label: 'Exchange offers', icon: Handshake },
   { id: 'cash-paper', label: 'Cash and Paper', icon: WalletCards },
+  { id: 'have-want', label: 'Have / Want', icon: ArrowLeftRight },
   { id: 'personal-property-services', label: 'Personal Property and Services', icon: PackageOpen },
   { id: 'zander', label: 'Zander board', icon: ClipboardCheck },
   { id: 'admin', label: 'Administration', icon: ShieldCheck, admin: true },
@@ -182,6 +185,7 @@ function App() {
     properties: <Properties properties={properties} setProperties={setProperties} setModal={setModal} notify={notify} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
+    'have-want': <HaveWant live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
     'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} events={events} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
     admin: <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} />,
@@ -545,6 +549,143 @@ function CashAndPaper({ live, notify, adminUserId, events, role }) {
         </tbody>
       </table></div>
       {!loading && selectedEventId && !entries.length && !isAdmin && <div className="empty-table">No Cash and Paper entries have been recorded for this meeting or event.</div>}
+      {isAdmin && <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>}
+    </div>
+  </>;
+}
+
+function HaveWant({ live, notify, adminUserId, events, role }) {
+  const availableEvents = boardEventsForRole(events, role);
+  const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
+  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const [entries, setEntries] = useState([]);
+  const [draft, setDraft] = useState(emptyHaveWantDraft);
+  const [loading, setLoading] = useState(live);
+  const [saving, setSaving] = useState(false);
+  const [editingId, setEditingId] = useState(null);
+  const [editDraft, setEditDraft] = useState(emptyHaveWantDraft);
+  const [updating, setUpdating] = useState(false);
+  const [error, setError] = useState('');
+  const isAdmin = role === 'admin';
+
+  useEffect(() => {
+    if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
+  }, [availableEvents, selectedEventId]);
+
+  useEffect(() => {
+    if (!live || !isAdmin) return;
+    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
+  }, [live, isAdmin]);
+
+  useEffect(() => {
+    setEditingId(null);
+    setDraft(emptyHaveWantDraft());
+    if (!selectedEventId) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    if (!live) {
+      setEntries([]);
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    loadHaveWantEntries(selectedEventId)
+      .then(setEntries)
+      .catch((loadError) => setError(loadError.message || 'Unable to load Have / Want entries for this event.'))
+      .finally(() => setLoading(false));
+  }, [live, selectedEventId]);
+
+  const saveDraft = async (nextDraft) => {
+    if (!isAdmin || !selectedEventId || !isHaveWantDraftComplete(nextDraft) || saving) return;
+    setSaving(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === nextDraft.userId);
+      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
+      const entry = live
+        ? await createHaveWantEntry(adminUserId, selectedEventId, values)
+        : { id: String(entries.length + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, description: nextDraft.description.trim(), entryType: nextDraft.entryType, notes: nextDraft.notes.trim() };
+      setEntries((current) => [...current, entry]);
+      setDraft(emptyHaveWantDraft());
+      notify(`${entry.name}'s ${entry.entryType === 'have' ? 'Have' : 'Want'} entry was added`);
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to save this Have / Want entry.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateDraft = (field, value) => {
+    setDraft((current) => ({ ...current, [field]: value }));
+  };
+
+  const startEditing = (entry) => {
+    setError('');
+    setEditingId(entry.id);
+    setEditDraft({ userId: entry.userId, description: entry.description, entryType: entry.entryType, notes: entry.notes || '' });
+  };
+
+  const cancelEditing = () => {
+    setEditingId(null);
+    setEditDraft(emptyHaveWantDraft());
+  };
+
+  const saveEdit = async () => {
+    if (!isHaveWantDraftComplete(editDraft) || updating) {
+      if (!isHaveWantDraftComplete(editDraft)) setError('Choose a user, enter a description, and select Have or Want.');
+      return;
+    }
+    setUpdating(true);
+    setError('');
+    try {
+      const selectedUser = users.find((user) => user.id === editDraft.userId);
+      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
+      const updatedEntry = live
+        ? await updateHaveWantEntry(editingId, values)
+        : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, description: editDraft.description.trim(), entryType: editDraft.entryType, notes: editDraft.notes.trim() };
+      setEntries((current) => current.map((entry) => entry.id === editingId ? updatedEntry : entry));
+      cancelEditing();
+      notify('Have / Want entry updated');
+    } catch (updateError) {
+      setError(updateError.message || 'Unable to update this Have / Want entry.');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
+  return <>
+    <PageHeading eyebrow="Exchange interests" title="Have / Want" copy={isAdmin ? 'Record what each council member has available and what they want for a specific meeting or event.' : 'Revisit the Have / Want information recorded for meetings and events you attended.'} />
+    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
+    {error && <div className="error-banner"><strong>Have / Want needs attention.</strong><span>{error}</span></div>}
+    <div className="panel admin-table-panel cash-paper-panel">
+      <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Participant exchange interests</h2></div><span className="status success">{entries.length} saved</span></div>
+      <div className="table-wrap"><table className="cash-paper-table">
+        <thead><tr><th>ID</th><th>Name</th><th>Description</th><th>Have or Want</th><th>Notes</th><th>Actions</th></tr></thead>
+        <tbody>
+          {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><input aria-label={`Description for entry ${entry.id}`} type="text" value={editDraft.description} disabled={updating} placeholder="What is available or wanted?" onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} /></td>
+            <td><select aria-label={`Have or Want for entry ${entry.id}`} value={editDraft.entryType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, entryType: event.target.value }))}><option value="have">Have</option><option value="want">Want</option></select></td>
+            <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
+            <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
+          </tr> : <tr key={entry.id}>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{entry.description}</strong></td><td><span className={`status ${entry.entryType === 'have' ? 'success' : 'warning'}`}>{entry.entryType === 'have' ? 'Have' : 'Want'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <button type="button" className="button secondary" disabled={updating || editingId !== null} onClick={() => startEditing(entry)}>Edit</button> : <span className="status">View only</span>}</td>
+          </tr>)}
+          {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
+            <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><input aria-label="Description" type="text" value={draft.description} disabled={saving || editingId !== null} placeholder="What is available or wanted?" onChange={(event) => updateDraft('description', event.target.value)} /></td>
+            <td><select aria-label="Have or Want" value={draft.entryType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('entryType', event.target.value)}><option value="" disabled>Select one</option><option value="have">Have</option><option value="want">Want</option></select></td>
+            <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
+            <td><span className="new-row-id">Auto-save</span></td>
+          </tr>}
+        </tbody>
+      </table></div>
+      {!loading && selectedEventId && !entries.length && !isAdmin && <div className="empty-table">No Have / Want entries have been recorded for this meeting or event.</div>}
       {isAdmin && <p className="cash-paper-note">Complete the row, then leave the Notes box or press Enter to save it. Another blank row will appear automatically.</p>}
     </div>
   </>;
