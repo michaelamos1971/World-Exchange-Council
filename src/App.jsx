@@ -44,8 +44,9 @@ import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
+import { isProfileComplete, toEditableProfile } from './lib/profile';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -147,6 +148,7 @@ function App() {
   const [toast, setToast] = useState('');
   const [session, setSession] = useState(isSupabaseConfigured ? undefined : { user: { id: 'demo', email: 'jordan@example.com' } });
   const [profileName, setProfileName] = useState(isSupabaseConfigured ? '' : 'Jordan Ellis');
+  const [profile, setProfile] = useState(isSupabaseConfigured ? null : toEditableProfile({ id: 'demo', full_name: 'Jordan Ellis', city: 'Anderson', state: 'SC' }, { id: 'demo', email: 'jordan@example.com' }));
   const [dataError, setDataError] = useState('');
 
   useEffect(() => {
@@ -161,7 +163,9 @@ function App() {
     setDataError('');
     loadWorkspace(session.user.id)
       .then((workspace) => {
-        setProfileName(workspace.profile?.full_name || session.user.email?.split('@')[0] || 'Council member');
+        const currentProfile = toEditableProfile(workspace.profile || {}, session.user);
+        setProfile(currentProfile);
+        setProfileName(currentProfile.fullName);
         setRole(workspace.role);
         setProperties(workspace.properties);
         setEvents(workspace.events);
@@ -209,7 +213,7 @@ function App() {
         </nav>
         <div className="sidebar-foot">
           <div className="security-note"><ShieldCheck size={17} /><span>Private council workspace</span></div>
-          <button className="profile-card" onClick={() => notify('Profile settings opened')}>
+          <button className="profile-card" aria-label="Open my profile" aria-haspopup="dialog" onClick={() => setModal({ type: 'profile' })}>
             <span className="avatar">{profileName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>
             <span><strong>{profileName}</strong><small>{role === 'admin' ? 'Administrator' : 'Council member'}</small></span>
             <ChevronDown size={16} />
@@ -231,7 +235,9 @@ function App() {
       </main>
 
       {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-      {modal && <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' ? modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} />}
+      {modal && (typeof modal === 'object' && modal.type === 'profile'
+        ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
+        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' ? modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -1059,6 +1065,74 @@ function Admin({ events, setEvents, live, notify }) {
       <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
     </> : <UserMaintenance live={live} notify={notify} />}
   </>;
+}
+
+function ProfileModal({ profile, role, live, userId, onClose, onSave, notify }) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const saveProfile = async (event) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const values = {
+      ...profile,
+      fullName: String(data.get('fullName') || '').trim(),
+      addressLine1: String(data.get('addressLine1') || '').trim(),
+      addressLine2: String(data.get('addressLine2') || '').trim(),
+      city: String(data.get('city') || '').trim(),
+      state: String(data.get('state') || '').trim().toUpperCase(),
+      postalCode: String(data.get('postalCode') || '').trim(),
+      officePhone: String(data.get('officePhone') || '').trim(),
+      mobilePhone: String(data.get('mobilePhone') || '').trim(),
+      website: normalizeWebsiteUrl(data.get('website')) || '',
+    };
+    if (!isProfileComplete(values)) {
+      setError('Enter your full name before saving.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const saved = live ? await updateOwnProfile(userId, values) : values;
+      onSave(saved);
+      notify('Your profile was updated');
+      onClose();
+    } catch (saveError) {
+      setError(saveError.message || 'Unable to update your profile.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
+    <div className="modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title" onMouseDown={(event) => event.stopPropagation()}>
+      <button className="modal-close" type="button" aria-label="Close profile" onClick={onClose}><X /></button>
+      <form className="user-form" onSubmit={saveProfile}>
+        <p className="eyebrow">My account</p>
+        <h2 id="profile-modal-title">My Profile</h2>
+        <p>Keep your contact and directory information current.</p>
+        <div className="profile-summary">
+          <span className="avatar">{profile.fullName.split(' ').map((part) => part[0]).join('').slice(0, 2).toUpperCase()}</span>
+          <div><strong>{profile.fullName}</strong><small>{role === 'admin' ? 'Administrator' : 'Council member'}</small></div>
+        </div>
+        <div className="form-grid">
+          <label className="full">Login email<input value={profile.email || ''} disabled /></label>
+          <p className="field-note full">Your login email is shown as the account identifier and cannot be changed here.</p>
+          <label className="full">Full name<input name="fullName" required autoComplete="name" defaultValue={profile.fullName} /></label>
+          <label className="full">Address line 1<input name="addressLine1" autoComplete="address-line1" defaultValue={profile.addressLine1} /></label>
+          <label className="full">Address line 2<input name="addressLine2" autoComplete="address-line2" defaultValue={profile.addressLine2} /></label>
+          <label>City<input name="city" autoComplete="address-level2" defaultValue={profile.city} /></label>
+          <label>State<input name="state" maxLength="2" autoComplete="address-level1" defaultValue={profile.state} /></label>
+          <label>Postal code<input name="postalCode" autoComplete="postal-code" defaultValue={profile.postalCode} /></label>
+          <label>Office phone<input name="officePhone" type="tel" autoComplete="tel" defaultValue={profile.officePhone} /></label>
+          <label>Mobile phone<input name="mobilePhone" type="tel" autoComplete="tel" defaultValue={profile.mobilePhone} /></label>
+          <label className="full">Website<input name="website" inputMode="url" autoComplete="url" defaultValue={profile.website} placeholder="https://example.com" /></label>
+        </div>
+        {error && <div className="modal-global-error">{error}</div>}
+        <div className="modal-actions"><button type="button" className="button secondary" disabled={saving} onClick={onClose}>Cancel</button><button className="button primary" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button></div>
+      </form>
+    </div>
+  </div>;
 }
 
 function UserMaintenance({ live, notify }) {

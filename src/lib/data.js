@@ -1,5 +1,6 @@
 import { supabase } from './supabase';
 import { expandEventOccurrences, recurrenceLabel } from './recurrence';
+import { profileUpdatePayload, toEditableProfile } from './profile';
 import { isActiveEventRegistration, uniqueSelectedPropertyIds } from './registration';
 
 export const toProperty = (row) => ({
@@ -125,6 +126,17 @@ export async function updateUserProfile(userId, values) {
   const { error: roleError } = await supabase.from('user_roles').upsert({ user_id: userId, role: values.role }, { onConflict: 'user_id' });
   if (roleError) throw roleError;
   return { ...values, id: userId };
+}
+
+export async function updateOwnProfile(userId, values) {
+  const { data, error } = await supabase
+    .from('profiles')
+    .update(profileUpdatePayload(values))
+    .eq('id', userId)
+    .select('*')
+    .single();
+  if (error) throw error;
+  return toEditableProfile(data, { id: userId, email: values.email });
 }
 
 export async function loadOfferMembers() {
