@@ -239,3 +239,9 @@ main { grid-column: 2; min-width: 0; }
 
 .cash-paper-actions { flex-wrap: wrap; }
 .button.secondary.board-entry-remove { color: #932f2a; border-color: #d2a29c; }
+
+.board-report-tools { margin: 0 0 16px; }
+.board-report-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.board-report-tools p { color: var(--muted); font-size: 12px; }
+.board-report-bcc { display: grid; gap: 5px; max-width: 580px; margin-top: 8px; font-size: 12px; }
+.board-report-bcc textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }

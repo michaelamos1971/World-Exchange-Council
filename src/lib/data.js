@@ -567,3 +567,10 @@ export const deleteHaveWantEntry = (eventId, entryId) =>
 
 export const deletePersonalPropertyServiceEntry = (eventId, entryId) =>
   deleteBoardEntry('personal_property_service_entries', eventId, entryId);
+
+export async function loadEventAttendeeEmails(eventId) {
+  const { data, error } = await supabase.rpc('admin_event_attendee_emails', { p_event_id: eventId });
+  if (error?.code === 'PGRST202') throw new Error('Run the attendee email SQL in Supabase first.');
+  if (error) throw error;
+  return (data || []).filter((email) => /^[^\s<>;,]+@[^\s<>;,]+$/.test(email));
+}

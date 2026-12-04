@@ -1,3 +1,4 @@
+import BoardReportActions from './components/BoardReportActions';
 import EventPropertyRoster from './components/EventPropertyRoster';
 import PropertyEventRegistration from './components/PropertyEventRegistration';
 import AddUserDialog from './components/AddUserDialog';
@@ -488,12 +489,16 @@ function BoardEntryActions({ entry, disabled, removingId, onEdit, onRemove }) {
   </div>;
 }
 
+const reportMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const reportAmount = (value) => value == null || value === '' ? '' : reportMoney.format(Number(value) || 0);
+
 function CashAndPaper({ live, notify, adminUserId, events, role }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyCashPaperDraft);
+  const [loadedEventId, setLoadedEventId] = useState(null);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -527,12 +532,19 @@ function CashAndPaper({ live, notify, adminUserId, events, role }) {
       setLoading(false);
       return;
     }
+    let current = true;
     setLoading(true);
+    setLoadedEventId(null);
     setError('');
     loadCashPaperEntries(selectedEventId)
-      .then(setEntries)
-      .catch((loadError) => setError(loadError.message || 'Unable to load cash and paper entries for this event.'))
-      .finally(() => setLoading(false));
+      .then((items) => {
+        if (!current) return;
+        setEntries(items);
+        setLoadedEventId(selectedEventId);
+      })
+      .catch((loadError) => { if (current) setError(loadError.message || 'Unable to load cash and paper entries for this event.'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [live, selectedEventId]);
 
   const saveDraft = async (nextDraft) => {
@@ -598,6 +610,11 @@ function CashAndPaper({ live, notify, adminUserId, events, role }) {
   return <>
     <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy={isAdmin ? 'Record the cash or paper available for a specific meeting or event.' : 'Revisit the cash and paper information recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Cash and Paper"
+      event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
+      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      makeTables={() => [{ columns: [['ID', .07], ['Member', .23], ['Amount', .14], ['Type', .12], ['Notes', .44]],
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, reportAmount(entry.amount), entry.instrument === 'cash' ? 'Cash' : 'Paper', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -636,6 +653,7 @@ function HaveWant({ live, notify, adminUserId, events, role }) {
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyHaveWantDraft);
+  const [loadedEventId, setLoadedEventId] = useState(null);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -669,12 +687,19 @@ function HaveWant({ live, notify, adminUserId, events, role }) {
       setLoading(false);
       return;
     }
+    let current = true;
     setLoading(true);
+    setLoadedEventId(null);
     setError('');
     loadHaveWantEntries(selectedEventId)
-      .then(setEntries)
-      .catch((loadError) => setError(loadError.message || 'Unable to load Have / Want entries for this event.'))
-      .finally(() => setLoading(false));
+      .then((items) => {
+        if (!current) return;
+        setEntries(items);
+        setLoadedEventId(selectedEventId);
+      })
+      .catch((loadError) => { if (current) setError(loadError.message || 'Unable to load Have / Want entries for this event.'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [live, selectedEventId]);
 
   const saveDraft = async (nextDraft) => {
@@ -738,6 +763,11 @@ function HaveWant({ live, notify, adminUserId, events, role }) {
   return <>
     <PageHeading eyebrow="Exchange interests" title="Have / Want" copy={isAdmin ? 'Record what each council member has available and what they want for a specific meeting or event.' : 'Revisit the Have / Want information recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Have / Want"
+      event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
+      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      makeTables={() => [{ columns: [['ID', .07], ['Member', .20], ['Type', .11], ['Description', .31], ['Notes', .31]],
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, entry.entryType === 'have' ? 'Have' : 'Want', entry.description, entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Have / Want needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Participant exchange interests</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -776,6 +806,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
+  const [loadedEventId, setLoadedEventId] = useState(null);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [editingId, setEditingId] = useState(null);
@@ -809,12 +840,19 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
       setLoading(false);
       return;
     }
+    let current = true;
     setLoading(true);
+    setLoadedEventId(null);
     setError('');
     loadPersonalPropertyServiceEntries(selectedEventId)
-      .then(setEntries)
-      .catch((loadError) => setError(loadError.message || 'Unable to load Personal Property and Services entries for this event.'))
-      .finally(() => setLoading(false));
+      .then((items) => {
+        if (!current) return;
+        setEntries(items);
+        setLoadedEventId(selectedEventId);
+      })
+      .catch((loadError) => { if (current) setError(loadError.message || 'Unable to load Personal Property and Services entries for this event.'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [live, selectedEventId]);
 
   const saveDraft = async (nextDraft) => {
@@ -878,6 +916,11 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
   return <>
     <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy={isAdmin ? 'Record personal property and services for a specific meeting or event.' : 'Revisit the personal property and services recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Personal Property and Services"
+      event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
+      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      makeTables={() => [{ columns: [['ID', .07], ['Member', .21], ['Value', .13], ['Type', .17], ['Notes', .42]],
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, reportAmount(entry.value), entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Personal Property and Services needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -916,6 +959,7 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   const [boardProperties, setBoardProperties] = useState(live ? [] : properties);
   const [phase, setPhase] = useState('adding');
   const [matches, setMatches] = useState([]);
+  const [loadedEventId, setLoadedEventId] = useState(null);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -944,17 +988,22 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
       setLoading(false);
       return;
     }
+    let current = true;
     setLoading(true);
+    setLoadedEventId(null);
     setError('');
     Promise.all([loadZanderBoard(selectedEventId), loadEventBoardProperties(selectedEventId)])
       .then(([savedBoard, eventProperties]) => {
+        if (!current) return;
+        setLoadedEventId(selectedEventId);
         setBoard(savedBoard.board.length ? savedBoard.board : startingBoard);
         setBoardProperties(eventProperties);
         setPhase(savedBoard.phase);
         setMatches(savedBoard.matches);
       })
-      .catch((loadError) => setError(loadError.message || 'Unable to load the Zander board for this event.'))
-      .finally(() => setLoading(false));
+      .catch((loadError) => { if (current) setError(loadError.message || 'Unable to load the Zander board for this event.'); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
   }, [live, selectedEventId]);
 
   const persistBoard = async (nextBoard = board, nextPhase = phase, nextMatches = matches) => {
@@ -1058,6 +1107,27 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   const ActionIcon = phase === 'locked' ? Unlock : Lock;
   const groupedMatches = [2, 3, 4].map((length) => ({ length, matches: matches.filter((match) => match.length === length) }));
 
+  const makeZanderReport = () => {
+    const propertyById = new Map([...properties, ...selectableProperties].map((property) => [property.id, property]));
+    const tables = [{
+      heading: phase === 'locked' ? 'Closed property board' : 'Draft property board',
+      columns: [['Table', .07], ['Property', .23], ['Value', .12], ['Debt', .12], ['Equity', .12], ['Boot', .12], ['In', .11], ['Out', .11]],
+      rows: board.filter((entry) => entry.propertyId || entry.value || entry.debt || entry.boot).map((entry) => {
+        const property = propertyById.get(entry.propertyId);
+        return [entry.id, property?.title || (entry.propertyId ? 'Property record' : ''),
+          reportAmount(entry.value), reportAmount(entry.debt),
+          entry.value || entry.debt ? reportAmount((Number(entry.value) || 0) - (Number(entry.debt) || 0)) : '',
+          reportAmount(entry.boot), entry.in.filter(Boolean).join(', '), entry.out.filter(Boolean).join(', ')];
+      }),
+    }];
+    if (phase === 'locked') tables.push({
+      heading: 'Exchange matches',
+      columns: [['Type', .22], ['Sequence by table number', .78]],
+      rows: matches.map((match) => [match.length + '-way exchange', [...match, match[0]].join(' > ')]),
+    });
+    return tables;
+  };
+
   return <>
     <PageHeading
       eyebrow="Exchange meeting worksheet"
@@ -1066,6 +1136,9 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
       action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
     />
     <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
+    {role === 'admin' && selectedEventId && <BoardReportActions key={selectedEventId} title="Zander board"
+      event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
+      disabled={loading || saving || (live && loadedEventId !== selectedEventId)} makeTables={makeZanderReport} />}
     {error && <div className="error-banner"><strong>Zander board needs attention.</strong><span>{error}</span></div>}
     <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
       <span><span className="pulse" />{phase === 'adding' ? 'Adding property tables' : phase === 'review' ? 'Property entry closed · administrator review' : 'Zander closed and protected'}</span>
