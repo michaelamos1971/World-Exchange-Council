@@ -1,0 +1,13 @@
+.modal.add-user-dialog { position: fixed; margin: auto; border: 1px solid var(--line); width: min(560px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); padding: 28px; color: var(--ink); }
+.add-user-dialog::backdrop { background: rgba(10, 30, 34, .6); }
+.add-user-dialog fieldset { margin: 20px 0 0; padding: 0; border: 0; min-width: 0; }
+.add-user-dialog .user-form > p:not(.eyebrow) { font-size: 1rem; line-height: 1.5; }
+.add-user-dialog .form-grid label, .add-user-dialog .field-note, .add-user-dialog .button, .add-user-dialog .modal-global-error { font-size: .875rem; }
+.add-user-dialog .form-grid input, .add-user-dialog .form-grid select { font-size: 1rem; min-height: 44px; }
+.add-user-dialog .add-user-demo { padding: 10px 12px; background: #e5efec; border-radius: 6px; }
+.add-user-dialog button:disabled { cursor: wait; opacity: .65; }
+.add-user-dialog :focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+@media (max-width: 580px) { .modal.add-user-dialog { padding: 22px; } .add-user-dialog .form-grid { grid-template-columns: 1fr; } }
+
+.user-maintenance-actions { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+@media (max-width: 600px) { .user-maintenance-actions { align-items: stretch; flex-direction: column; width: 100%; } }

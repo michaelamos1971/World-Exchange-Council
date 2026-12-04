@@ -481,3 +481,19 @@ export async function saveZanderBoard(adminUserId, eventId, board, phase, matche
   if (error) throw error;
   return data;
 }
+
+export async function createUser(values) {
+  const { data, error } = await supabase.rpc('admin_create_user', {
+    p_full_name: values.fullName,
+    p_email: values.email,
+    p_password: values.password,
+    p_role: values.role,
+    p_mobile_phone: values.mobilePhone,
+  });
+  if (error) {
+    if (['22023', '23505', '42501'].includes(error.code)) throw new Error(error.message);
+    if (error.code === 'PGRST202') throw new Error('User creation is not configured. Run the admin user creation SQL in Supabase.');
+    throw new Error('Unable to create this user. Refresh User maintenance before trying again.');
+  }
+  return data;
+}
