@@ -228,3 +228,11 @@ main { grid-column: 2; min-width: 0; }
 .event-property-list li { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .event-property-list small { display: block; color: var(--muted); }
 .button.secondary.event-property-remove { color: #932f2a; border-color: #d2a29c; }
+
+.property-toolbar { justify-content: flex-start; flex-wrap: wrap; }
+.property-toolbar .search-field.wide { flex: 1 1 230px; max-width: 420px; }
+.property-event-filter { flex: 0 1 340px; width: min(340px, 100%); min-height: 38px; padding: 0 10px; border: 1px solid var(--line); border-radius: 7px; background: white; color: var(--ink); font-size: 12px; }
+.property-event-filter:focus-visible { outline: 2px solid var(--teal); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .property-toolbar .search-field.wide, .property-event-filter { flex: 0 1 auto; width: 100%; max-width: none; }
+}
