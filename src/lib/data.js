@@ -66,7 +66,7 @@ export async function loadWorkspace(userId) {
     supabase.from('properties').select('*, owner:profiles!properties_owner_id_fkey(full_name)').order('created_at', { ascending: false }),
     supabase.from('events').select('*').order('starts_at', { ascending: true }),
     supabase.from('event_registrations').select('*').eq('user_id', userId),
-    supabase.from('event_properties').select('event_id, property_id, registration:event_registrations!event_properties_registration_id_fkey(user_id)').eq('registration.user_id', userId),
+    supabase.from('event_properties').select('event_id, property_id, registration:event_registrations!event_properties_registration_id_fkey!inner(user_id)').eq('registration.user_id', userId),
   ]);
 
   const error = [profileResult, roleResult, propertyResult, eventResult, registrationResult, eventPropertyResult].find((result) => result.error)?.error;
@@ -505,4 +505,22 @@ export async function deleteUser(userId) {
   if (['22023', '23503', '42501', 'P0002'].includes(error.code)) throw new Error(error.message);
   if (error.code === 'PGRST202') throw new Error('User deletion is not configured. Run the admin user deletion SQL in Supabase.');
   throw new Error('Unable to delete this user. Refresh User maintenance before trying again.');
+}
+
+export async function loadPropertyEventIds(propertyId) {
+  const { data, error } = await supabase
+    .from('event_properties')
+    .select('event_id')
+    .eq('property_id', propertyId);
+  if (error) throw error;
+  return data.map((row) => row.event_id);
+}
+
+export async function registerPropertyForEvent(propertyId, eventId) {
+  const { error } = await supabase.rpc('register_property_for_event', {
+    p_property_id: propertyId,
+    p_event_id: eventId,
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the property event registration SQL in Supabase first.');
+  if (error) throw error;
 }

@@ -213,3 +213,7 @@ main { grid-column: 2; min-width: 0; }
 
 .user-maintenance-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .button.secondary.delete-user-button { color: #932f2a; border-color: #d2a29c; }
+
+.property-event-registration { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.property-event-registration h3 { margin: 0 0 6px; }
+.property-event-registration > .button { margin-top: 10px; }
