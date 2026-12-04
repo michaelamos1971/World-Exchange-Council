@@ -551,3 +551,19 @@ export async function removeEventProperties(eventId, propertyId) {
   if (error) throw error;
   return data;
 }
+
+async function deleteBoardEntry(table, eventId, entryId) {
+  const { data, error } = await supabase.from(table).delete()
+    .eq('event_id', eventId).eq('id', entryId).select('id').maybeSingle();
+  if (error) throw error;
+  if (!data) throw new Error('This entry could not be removed. Refresh the list and try again.');
+}
+
+export const deleteCashPaperEntry = (eventId, entryId) =>
+  deleteBoardEntry('cash_paper_entries', eventId, entryId);
+
+export const deleteHaveWantEntry = (eventId, entryId) =>
+  deleteBoardEntry('have_want_entries', eventId, entryId);
+
+export const deletePersonalPropertyServiceEntry = (eventId, entryId) =>
+  deleteBoardEntry('personal_property_service_entries', eventId, entryId);

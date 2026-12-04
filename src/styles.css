@@ -236,3 +236,6 @@ main { grid-column: 2; min-width: 0; }
 @media (max-width: 640px) {
   .property-toolbar .search-field.wide, .property-event-filter { flex: 0 1 auto; width: 100%; max-width: none; }
 }
+
+.cash-paper-actions { flex-wrap: wrap; }
+.button.secondary.board-entry-remove { color: #932f2a; border-color: #d2a29c; }
