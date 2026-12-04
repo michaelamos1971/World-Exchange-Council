@@ -217,3 +217,14 @@ main { grid-column: 2; min-width: 0; }
 .property-event-registration { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
 .property-event-registration h3 { margin: 0 0 6px; }
 .property-event-registration > .button { margin-top: 10px; }
+
+.event-property-roster { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.event-property-roster-heading, .event-property-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.event-property-roster h3, .event-property-roster h4 { margin: 0; }
+.event-property-roster h4 { margin-top: 16px; }
+.event-property-add select { max-width: 100%; }
+.event-property-add > .button { justify-self: start; }
+.event-property-list { list-style: none; padding: 0; margin: 6px 0 0; max-height: 260px; overflow-y: auto; }
+.event-property-list li { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.event-property-list small { display: block; color: var(--muted); }
+.button.secondary.event-property-remove { color: #932f2a; border-color: #d2a29c; }

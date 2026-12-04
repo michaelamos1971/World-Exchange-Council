@@ -1,3 +1,4 @@
+import EventPropertyRoster from './components/EventPropertyRoster';
 import PropertyEventRegistration from './components/PropertyEventRegistration';
 import AddUserDialog from './components/AddUserDialog';
 import React, { useEffect, useState } from 'react';
@@ -239,7 +240,7 @@ function App() {
       {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
       {modal && (typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
-        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' ? modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
+        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -1418,7 +1419,22 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.isRegistered ? 'You are registered' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : selectedEvent.isRegistered ? 'Your registration is active for this event.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
       </div>
       {selectedEvent.recurrenceLabel && <p className="event-popup-recurrence"><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && (selectedEvent.isRegistered ? <><button type="button" className="button secondary" disabled={busy} onClick={cancelSelectedRegistration}>{busy ? 'Cancelling…' : 'Cancel registration'}</button><button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Update property selections</button></> : <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>)}</div>
+      {role === 'admin' && !selectedEvent.isExternal && <EventPropertyRoster
+        key={selectedEvent.id} event={selectedEvent} properties={properties} live={live} notify={notify}
+        onChange={({ added, removed = [] }) => setEvents((current) => current.map((event) => {
+          if (event.id !== selectedEvent.id) return event;
+          const next = { ...event, selectedPropertyIds: (event.selectedPropertyIds || []).filter((id) => !removed.includes(id)) };
+          if (added && (added.ownerId === userId || (!live && !added.ownerId)) &&
+              ['registered', 'attended'].includes(event.registrationStatus)) {
+            next.selectedPropertyIds = [...new Set([...next.selectedPropertyIds, added.id])];
+          }
+          if (!live) {
+            next.demoRegisteredPropertyIds = (event.demoRegisteredPropertyIds || []).filter((id) => !removed.includes(id));
+            if (added) next.demoRegisteredPropertyIds.push(added.id);
+          }
+          return next;
+        }))} />}
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button>{selectedEvent.isExternal ? selectedEvent.sourceUrl && <a className="button primary" href={selectedEvent.sourceUrl} target="_blank" rel="noreferrer">View organizer registration</a> : selectedEvent.status !== 'Completed' && (selectedEvent.isRegistered ? <><button type="button" className="button secondary" disabled={busy} onClick={cancelSelectedRegistration}>{busy ? 'Cancelling…' : 'Cancel registration'}</button><button type="button" className="button primary" onClick={() => { setSelectedRegistrationPropertyIds(selectedEvent.selectedPropertyIds || []); setEventRegistrationOpen(true); }}>Update property selections</button></> : <button type="button" className="button primary" onClick={() => setEventRegistrationOpen(true)}>Register & select properties</button>)}</div>
     </section>}
     {type === 'property' && <form className="property-form" onSubmit={submit}>
       <p className="eyebrow">Portfolio record</p><h2>{selectedProperty ? 'Edit property' : 'Add a property'}</h2><p>Equity is calculated automatically from value minus debt.</p>

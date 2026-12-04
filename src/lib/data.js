@@ -524,3 +524,30 @@ export async function registerPropertyForEvent(propertyId, eventId) {
   if (error?.code === 'PGRST202') throw new Error('Run the property event registration SQL in Supabase first.');
   if (error) throw error;
 }
+
+export async function loadEventPropertyIds(eventId) {
+  const ids = [];
+  for (let offset = 0; ; offset += 500) {
+    const { data, error } = await supabase.from('event_properties')
+      .select('property_id')
+      .eq('event_id', eventId)
+      .is('removed_at', null)
+      .order('property_id', { ascending: true })
+      .range(offset, offset + 499);
+    if (error?.code === '42703') throw new Error('Run the admin event properties SQL in Supabase first.');
+    if (error) throw error;
+    ids.push(...data.map((row) => row.property_id));
+    if (data.length < 500) return ids;
+  }
+}
+
+export async function removeEventProperties(eventId, propertyId) {
+  const { data, error } = await supabase.rpc('admin_remove_event_properties', {
+    p_event_id: eventId,
+    p_property_id: propertyId ?? null,
+    p_remove_all: propertyId == null,
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the admin event properties SQL in Supabase first.');
+  if (error) throw error;
+  return data;
+}
