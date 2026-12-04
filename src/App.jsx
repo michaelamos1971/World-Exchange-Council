@@ -47,7 +47,7 @@ import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { isProfileComplete, toEditableProfile } from './lib/profile';
 import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, loadCashPaperEntries, loadEventBoardProperties, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -193,7 +193,7 @@ function App() {
     'have-want': <HaveWant live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
     'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
     zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} events={events} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
-    admin: role === 'admin' ? <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} /> : null,
+    admin: role === 'admin' ? <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} currentUserId={session?.user?.id} /> : null,
   }[active];
 
   if (session === undefined) return <LoadingScreen />;
@@ -1053,7 +1053,7 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   </>;
 }
 
-function Admin({ events, setEvents, live, notify }) {
+function Admin({ events, setEvents, live, notify, currentUserId }) {
   const roster = live ? [] : registrations;
   const [attendance, setAttendance] = useState(Object.fromEntries(roster.map((r) => [r.number, r.attendance])));
   const [section, setSection] = useState('events');
@@ -1064,7 +1064,7 @@ function Admin({ events, setEvents, live, notify }) {
     {section === 'events' ? <>
       <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
       <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
-    </> : <UserMaintenance live={live} notify={notify} />}
+    </> : <UserMaintenance live={live} notify={notify} currentUserId={live ? currentUserId : 'demo-0'} />}
   </>;
 }
 
@@ -1136,11 +1136,12 @@ function ProfileModal({ profile, role, live, userId, onClose, onSave, notify }) 
   </div>;
 }
 
-function UserMaintenance({ live, notify }) {
+function UserMaintenance({ live, notify, currentUserId }) {
   const demoUsers = registrations.map((item, index) => ({ id: `demo-${index}`, email: item.email, fullName: item.name, addressLine1: '', addressLine2: '', city: 'Anderson', state: 'SC', postalCode: '', officePhone: '', mobilePhone: '', website: '', isActive: true, role: index === 0 ? 'admin' : 'member' }));
   const [users, setUsers] = useState(live ? [] : demoUsers);
   const [selectedUser, setSelectedUser] = useState(null);
   const [addingUser, setAddingUser] = useState(false);
+  const [deletingUserId, setDeletingUserId] = useState(null);
   const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(live);
   const [error, setError] = useState('');
@@ -1174,10 +1175,31 @@ function UserMaintenance({ live, notify }) {
     }
   };
 
+  const removeUser = async (user) => {
+    if (deletingUserId || user.id === currentUserId) return;
+    const action = live ? 'Permanently delete' : 'Remove demo user';
+    if (!window.confirm(`${action} ${user.fullName} (${user.email})?`)) return;
+
+    setError('');
+    setDeletingUserId(user.id);
+    try {
+      if (live) await deleteUser(user.id);
+      setUsers((current) => current.filter((item) => item.id !== user.id));
+      notify(live ? 'User deleted' : 'Demo user removed');
+    } catch (deleteError) {
+      setError(deleteError.message || 'Unable to delete this user.');
+    } finally {
+      setDeletingUserId(null);
+    }
+  };
+
   const shown = users.filter((user) => `${user.fullName} ${user.email} ${user.role}`.toLowerCase().includes(query.toLowerCase()));
   return <>
-    {error && !selectedUser && <div className="error-banner"><strong>User maintenance needs attention.</strong><span>{error}</span></div>}
-    <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Member directory</p><h2>User maintenance</h2></div><div className="user-maintenance-actions"><button type="button" className="button primary" onClick={() => setAddingUser(true)}><Plus size={16} /> Add user</button><label className="search-field"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find user" /></label></div></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Location</th><th>Phone</th><th /></tr></thead><tbody>{shown.map((user) => <tr key={user.id}><td><strong>{user.fullName}</strong><small>{user.email}</small></td><td><span className={`status ${user.role === 'admin' ? 'warning' : ''}`}>{user.role === 'admin' ? 'Administrator' : 'Member'}</span></td><td><span className={`status ${user.isActive ? 'success' : ''}`}>{user.isActive ? 'Active' : 'Inactive'}</span></td><td>{[user.city, user.state].filter(Boolean).join(', ') || '—'}</td><td>{user.mobilePhone || user.officePhone || '—'}</td><td><button className="button secondary" onClick={() => { setError(''); setSelectedUser(user); }}>Edit user</button></td></tr>)}</tbody></table>{loading && <div className="empty-table">Loading council users…</div>}{!loading && !shown.length && <div className="empty-table">No users match this search.</div>}</div></div>
+    {error && !selectedUser && <div className="error-banner" role="alert"><strong>User maintenance needs attention.</strong><span>{error}</span></div>}
+    <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Member directory</p><h2>User maintenance</h2></div><div className="user-maintenance-actions"><button type="button" className="button primary" disabled={loading || Boolean(deletingUserId)} onClick={() => setAddingUser(true)}><Plus size={16} /> Add user</button><label className="search-field"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find user" /></label></div></div><div className="table-wrap"><table><thead><tr><th>User</th><th>Role</th><th>Status</th><th>Location</th><th>Phone</th><th /></tr></thead><tbody>{shown.map((user) => <tr key={user.id}><td><strong>{user.fullName}</strong><small>{user.email}</small></td><td><span className={`status ${user.role === 'admin' ? 'warning' : ''}`}>{user.role === 'admin' ? 'Administrator' : 'Member'}</span></td><td><span className={`status ${user.isActive ? 'success' : ''}`}>{user.isActive ? 'Active' : 'Inactive'}</span></td><td>{[user.city, user.state].filter(Boolean).join(', ') || '—'}</td><td>{user.mobilePhone || user.officePhone || '—'}</td><td><div className="user-maintenance-row-actions">
+      <button className="button secondary" disabled={Boolean(deletingUserId)} onClick={() => { setError(''); setSelectedUser(user); }}>Edit user</button>
+      {user.id !== currentUserId && <button type="button" className="button secondary delete-user-button" disabled={Boolean(deletingUserId)} onClick={() => removeUser(user)}>{deletingUserId === user.id ? 'Deleting…' : 'Delete user'}</button>}
+    </div></td></tr>)}</tbody></table>{loading && <div className="empty-table">Loading council users…</div>}{!loading && !shown.length && <div className="empty-table">No users match this search.</div>}</div></div>
     {addingUser && <AddUserDialog live={live} users={users} onClose={() => setAddingUser(false)} onCreated={(user) => {
       setUsers((current) => [...current, user].sort((a, b) => a.fullName.localeCompare(b.fullName)));
       setQuery('');

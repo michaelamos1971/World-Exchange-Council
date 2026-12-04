@@ -497,3 +497,12 @@ export async function createUser(values) {
   }
   return data;
 }
+
+export async function deleteUser(userId) {
+  const { error } = await supabase.rpc('admin_delete_user', { p_user_id: userId });
+  if (!error) return;
+
+  if (['22023', '23503', '42501', 'P0002'].includes(error.code)) throw new Error(error.message);
+  if (error.code === 'PGRST202') throw new Error('User deletion is not configured. Run the admin user deletion SQL in Supabase.');
+  throw new Error('Unable to delete this user. Refresh User maintenance before trying again.');
+}

@@ -210,3 +210,6 @@ main { grid-column: 2; min-width: 0; }
 @media (max-width: 720px) {
   .event-board-selector { grid-template-columns: 1fr; gap: 14px; }
 }
+
+.user-maintenance-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.button.secondary.delete-user-button { color: #932f2a; border-color: #d2a29c; }
