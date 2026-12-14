@@ -589,3 +589,20 @@ export async function importPdfProperty({ id, property, ownerId, newMember, even
   if (error) throw error;
   return toProperty(data);
 }
+
+export async function loadPropertyContact(propertyId) {
+  const { data, error } = await supabase.rpc('get_property_contact', { p_property_id: propertyId });
+  if (error?.code === 'PGRST202') throw new Error('Run the property contacts SQL in Supabase first.');
+  if (error) throw error;
+  return data;
+}
+
+export async function savePropertyListingContact(propertyId, contact) {
+  const { error } = await supabase.rpc('save_property_listing_contact', {
+    p_property_id: propertyId,
+    p_name: contact.listingName,
+    p_email: contact.listingEmail,
+    p_phone: contact.listingPhone,
+  });
+  if (error) throw error;
+}

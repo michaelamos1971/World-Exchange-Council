@@ -263,3 +263,11 @@ main { grid-column: 2; min-width: 0; }
 .pdf-import-warning { padding: 8px; background: var(--gold-pale); border-radius: 6px; }
 .pdf-import-row-actions label { margin-right: auto; }
 .pdf-import-card .full { grid-column: 1 / -1; }
+
+.property-contact { border-top: 1px solid var(--line); margin-top: 20px; padding-top: 16px; }
+.property-contact h3 { margin: 0 0 8px; }
+.property-contact p { margin: 6px 0; font-size: 13px; color: var(--muted); }
+.property-contact-links { display: flex; flex-wrap: wrap; gap: 6px 16px; overflow-wrap: anywhere; }
+.property-contact-links a { color: var(--teal); }
+.property-contact form { margin-top: 12px; }
+.property-contact form .button { margin-top: 10px; }

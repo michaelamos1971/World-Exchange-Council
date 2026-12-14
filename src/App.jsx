@@ -1,3 +1,4 @@
+import PropertyContact from './components/PropertyContact';
 import PropertyPdfImport from './components/PropertyPdfImport';
 import BoardReportActions from './components/BoardReportActions';
 import EventPropertyRoster from './components/EventPropertyRoster';
@@ -257,7 +258,7 @@ function App() {
             }} />
         : typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
-        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
+        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -1634,11 +1635,16 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       </div>
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedProperty ? 'Save changes' : 'Save property'}</button></div>
     </form>}
+    {type === 'property' && selectedProperty && <PropertyContact key={selectedProperty.id}
+      property={selectedProperty} live={live} edit notify={notify}
+      onSaved={(contact) => setProperties((current) => current.map((property) => property.id === selectedProperty.id
+        ? { ...property, demoListingContact: contact } : property))} />}
     {type === 'property' && selectedProperty && propertyEventRegistration}
     {type === 'property-view' && selectedProperty && <section className="property-view">
       <p className="eyebrow">Property record</p><h2>{selectedProperty.title}</h2><p className="property-view-address"><MapPin size={16} />{selectedProperty.address}</p>{selectedProperty.description && <p className="property-view-description">{selectedProperty.description}</p>}
       <div className="property-view-grid"><div><span>Property Type</span><strong>{selectedProperty.type}</strong></div><div><span>Type of Control</span><strong>{controlTypeLabel(selectedProperty.controlType)}</strong></div><div><span>Motivation</span><strong>{motivationLabel(selectedProperty.motivation)}</strong></div><div><span>Zoning</span><strong>{selectedProperty.zoning}</strong></div><div><span>Market value</span><strong>{money(selectedProperty.value)}</strong></div><div><span>Debt</span><strong>{money(selectedProperty.debt)}</strong></div><div><span>Calculated equity</span><strong>{money(selectedProperty.value - selectedProperty.debt)}</strong></div><div><span>NOI</span><strong>{money(selectedProperty.noi)}</strong></div><div><span>Rent</span><strong>{selectedProperty.rent ? `${money(selectedProperty.rent)} / ${selectedProperty.rentPeriod === 'annual' ? 'year' : 'month'}` : '—'}</strong></div><div><span>Acreage</span><strong>{selectedProperty.acreage ? Number(selectedProperty.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}</strong></div><div><span>Square footage</span><strong>{selectedProperty.squareFeet ? Number(selectedProperty.squareFeet).toLocaleString('en-US') : '—'}</strong></div>{selectedProperty.bedrooms ? <div><span>Bedrooms</span><strong>{selectedProperty.bedrooms}</strong></div> : null}{selectedProperty.bathrooms ? <div><span>Bathrooms</span><strong>{selectedProperty.bathrooms}</strong></div> : null}{selectedProperty.loadingBayDoors ? <div><span>Loading docks</span><strong>{selectedProperty.loadingBayDoors}</strong></div> : null}{selectedProperty.rollUpDoors ? <div><span>Roll-up doors</span><strong>{selectedProperty.rollUpDoors}</strong></div> : null}{selectedProperty.tenantCount ? <div><span>Number of Tenants</span><strong>{selectedProperty.tenantCount}</strong></div> : null}</div>
       {selectedProperty.websiteUrl && <a className="property-view-link" href={selectedProperty.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={15} /></a>}
+      <PropertyContact key={selectedProperty.id} property={selectedProperty} live={live} notify={notify} />
       {propertyEventRegistration}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}

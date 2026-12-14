@@ -17,6 +17,9 @@ const propertyFields = [
   ['squareFeet', 'Square feet', { type: 'number', min: 0, step: '.01' }],
   ['zoning', 'Zoning', { maxLength: 200 }],
   ['websiteUrl', 'Property website', { maxLength: 2048 }, 'full'],
+  ['listingName', 'Listing agent name', { maxLength: 200 }, 'full'],
+  ['listingEmail', 'Listing agent email', { maxLength: 254, type: 'email' }],
+  ['listingPhone', 'Listing agent phone', { maxLength: 40 }],
 ];
 
 function requiredPropertyFields(draft) {
@@ -163,7 +166,14 @@ export default function PropertyPdfImport({ events, live, demoMembers, onImporte
           const values = parsePropertyPdf(await readPropertyPdf(file));
           const ownerEmail = values.ownerEmail.toLowerCase();
           const match = ownerEmail && members.find((member) => member.email?.toLowerCase() === ownerEmail);
-          drafts.push({ ...draft, ...values, ownerChoice: match?.id || '' });
+          const sameContact = (ownerEmail && ownerEmail === values.contactEmail.toLowerCase()) ||
+            (values.ownerName && values.ownerName.toLowerCase() === values.contactName.toLowerCase());
+          drafts.push({
+            ...draft, ...values, ownerChoice: match?.id || '',
+            listingName: sameContact ? '' : values.contactName.slice(0, 200),
+            listingEmail: sameContact ? '' : values.contactEmail.slice(0, 254),
+            listingPhone: sameContact ? '' : values.contactPhone.slice(0, 40),
+          });
         } catch (error) {
           drafts.push({ ...draft, readWarning: error.message || 'Unable to extract this PDF.' });
         }
@@ -211,6 +221,7 @@ export default function PropertyPdfImport({ events, live, demoMembers, onImporte
         const saved = live ? await importPdfProperty({ id: row.id, property, ownerId, newMember, eventId: row.eventId }) : {
           ...property, id: row.id, ownerId: ownerId || crypto.randomUUID(), ownerName: owner?.fullName || newMember.fullName,
           type: property.subtype, status: 'Draft', addressLine1: property.address,
+          demoListingContact: { listingName: property.listingName, listingEmail: property.listingEmail, listingPhone: property.listingPhone },
           address: [property.address, property.city, property.state].join(', '),
           value: Number(property.value), debt: Number(property.debt), noi: Number(property.noi),
         };
