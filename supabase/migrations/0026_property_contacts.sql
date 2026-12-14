@@ -177,6 +177,7 @@ begin
     end if;
 
 
+    if p_event_id is not null then
       perform public.register_property_for_event(v_property.id, p_event_id);
     end if;
   end if;
