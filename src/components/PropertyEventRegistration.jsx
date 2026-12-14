@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { loadPropertyEventIds, registerPropertyForEvent } from '../lib/data';
+import { loadPropertyEventIds, registerPropertyForEvent, removeEventProperties } from '../lib/data';
 
-export default function PropertyEventRegistration({ property, events, role, userId, live, onRegistered, notify }) {
+export default function PropertyEventRegistration({ property, events, role, userId, live, onRegistered, onUnregistered, notify }) {
   const isAdmin = role === 'admin';
   const isOwner = property.ownerId === userId || (!live && !property.ownerId);
   const canRegister = isAdmin || isOwner;
@@ -9,6 +9,8 @@ export default function PropertyEventRegistration({ property, events, role, user
   const [eventId, setEventId] = useState('');
   const [loading, setLoading] = useState(live && canRegister);
   const [saving, setSaving] = useState(false);
+  const [removingId, setRemovingId] = useState(null);
+  const busy = saving || removingId !== null;
   const [loadError, setLoadError] = useState('');
   const [error, setError] = useState('');
 
@@ -30,11 +32,12 @@ export default function PropertyEventRegistration({ property, events, role, user
   const isRegistered = (event) => registeredIds.includes(event.id) ||
     (!live && (event.demoRegisteredPropertyIds?.includes(property.id) ||
       (isOwner && event.selectedPropertyIds?.includes(property.id))));
+  const registeredEvents = eligibleEvents.filter(isRegistered);
   const selectedEvent = eligibleEvents.find((event) => event.id === eventId && !isRegistered(event));
 
   async function register(event) {
     event.preventDefault();
-    if (!selectedEvent || saving) return;
+    if (!selectedEvent || busy) return;
     setError('');
     setSaving(true);
     try {
@@ -50,13 +53,30 @@ export default function PropertyEventRegistration({ property, events, role, user
     }
   }
 
+  async function unregister(event) {
+    if (!isAdmin || busy || !isRegistered(event)) return;
+    if (!window.confirm('Unregister ' + property.title + ' from ' + event.title + '? Attendance stays in place.')) return;
+    setError('');
+    setRemovingId(event.id);
+    try {
+      if (live) await removeEventProperties(event.id, property.id);
+      setRegisteredIds((current) => current.filter((id) => id !== event.id));
+      onUnregistered(event.id, property.id);
+      notify('Property unregistered from ' + event.title);
+    } catch (failure) {
+      setError(failure.message || 'Unable to unregister this property.');
+    } finally {
+      setRemovingId(null);
+    }
+  }
+
   return <form className="property-event-registration" onSubmit={register}>
     <h3>Register property for a meeting or event</h3>
     <p>{isAdmin ? 'Choose a council meeting or event. This adds the property without changing anyone’s attendance.' : 'Choose a meeting or event where your attendance is confirmed.'}</p>
     {loadError ? <p className="modal-global-error" role="alert">{loadError}</p> : loading ? <p>Loading property registrations…</p> : eligibleEvents.length ? <>
       <div className="form-grid">
         <label className="full">Meeting or event
-          <select value={eventId} onChange={(event) => { setEventId(event.target.value); setError(''); }} disabled={saving}>
+          <select value={eventId} onChange={(event) => { setEventId(event.target.value); setError(''); }} disabled={busy}>
             <option value="">Select a meeting or event</option>
             {eligibleEvents.map((event) => <option key={event.id} value={event.id} disabled={isRegistered(event)}>
               {event.title} · {event.date}{isRegistered(event) ? ' (already registered)' : ''}
@@ -64,8 +84,18 @@ export default function PropertyEventRegistration({ property, events, role, user
           </select>
         </label>
       </div>
-      <button type="submit" className="button primary" disabled={saving || !selectedEvent}>{saving ? 'Registering…' : 'Register property'}</button>
-      {error && <p className="modal-global-error" role="alert">{error}</p>}
+      <button type="submit" className="button primary" disabled={busy || !selectedEvent}>{saving ? 'Registering…' : 'Register property'}</button>
     </> : <p>{isAdmin ? 'There are no council meetings or events to select.' : 'Register to attend through the calendar first. Pending payments do not qualify.'}</p>}
+    {isAdmin && !loading && !loadError && registeredEvents.length > 0 && <>
+      <h4>Registered meetings and events</h4>
+      <ul className="event-property-list">
+        {registeredEvents.map((event) => <li key={event.id}>
+          <div><strong>{event.title}</strong><small>{event.date}</small></div>
+          <button type="button" className="button secondary event-property-remove" disabled={busy}
+            onClick={() => unregister(event)}>{removingId === event.id ? 'Unregistering…' : 'Unregister property'}</button>
+        </li>)}
+      </ul>
+    </>}
+    {error && <p className="modal-global-error" role="alert">{error}</p>}
   </form>;
 }

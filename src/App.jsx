@@ -1563,6 +1563,13 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   };
   const propertyEventRegistration = selectedProperty && <PropertyEventRegistration key={selectedProperty.id} property={selectedProperty}
         events={events} role={role} userId={userId} live={live} notify={notify}
+        onUnregistered={(eventId, propertyId) => setEvents((current) => current.map((event) =>
+          event.id === eventId ? {
+            ...event,
+            selectedPropertyIds: (event.selectedPropertyIds || []).filter((id) => id !== propertyId),
+            demoRegisteredPropertyIds: (event.demoRegisteredPropertyIds || []).filter((id) => id !== propertyId),
+          } : event
+        ))}
         onRegistered={(eventId, propertyId, isOwner) => setEvents((current) => current.map((event) => {
           if (event.id !== eventId) return event;
           if (isOwner && ['registered', 'attended'].includes(event.registrationStatus)) {
