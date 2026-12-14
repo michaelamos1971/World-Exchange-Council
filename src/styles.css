@@ -245,3 +245,21 @@ main { grid-column: 2; min-width: 0; }
 .board-report-tools p { color: var(--muted); font-size: 12px; }
 .board-report-bcc { display: grid; gap: 5px; max-width: 580px; margin-top: 8px; font-size: 12px; }
 .board-report-bcc textarea { width: 100%; padding: 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+
+.property-page-actions, .pdf-import-row-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.modal.pdf-import-dialog { width: min(850px, calc(100vw - 30px)); margin: auto; border: 1px solid var(--line); color: var(--ink); }
+.pdf-import-dialog::backdrop { background: rgba(8,27,31,.68); }
+.pdf-import-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; font-weight: 700; }
+.pdf-import-card { margin-top: 12px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.pdf-import-card summary { cursor: pointer; overflow-wrap: anywhere; }
+.pdf-import-card summary span { margin-left: 10px; color: var(--teal); font-size: 12px; }
+.pdf-import-card fieldset { min-width: 0; margin: 14px 0; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
+.pdf-import-card legend { padding: 0 4px; font-weight: 700; }
+.pdf-import-card .form-grid { margin-top: 3px; }
+.pdf-import-card .form-grid label { font-size: 12px; }
+.pdf-import-card .form-grid input { min-width: 0; }
+.pdf-import-source, .pdf-import-source-info, .pdf-import-warning { font-size: 12px; overflow-wrap: anywhere; }
+.pdf-import-source { color: var(--muted); }
+.pdf-import-warning { padding: 8px; background: var(--gold-pale); border-radius: 6px; }
+.pdf-import-row-actions label { margin-right: auto; }
+.pdf-import-card .full { grid-column: 1 / -1; }

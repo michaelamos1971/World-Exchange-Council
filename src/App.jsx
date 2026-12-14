@@ -1,3 +1,4 @@
+import PropertyPdfImport from './components/PropertyPdfImport';
 import BoardReportActions from './components/BoardReportActions';
 import EventPropertyRoster from './components/EventPropertyRoster';
 import PropertyEventRegistration from './components/PropertyEventRegistration';
@@ -190,7 +191,7 @@ function App() {
   const content = {
     dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} onOpenEvent={(event) => setModal({ type: 'event-details', event })} profileName={profileName} />,
     events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
-    properties: <Properties properties={properties} events={events} setModal={setModal} live={isSupabaseConfigured} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
+    properties: <Properties properties={properties} events={events} setModal={setModal} live={isSupabaseConfigured} role={role} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
     'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
     'have-want': <HaveWant live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
@@ -239,7 +240,22 @@ function App() {
       </main>
 
       {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
-      {modal && (typeof modal === 'object' && modal.type === 'profile'
+      {modal && (modal === 'property-import'
+        ? role === 'admin' && <PropertyPdfImport events={events} live={isSupabaseConfigured} notify={notify} onClose={() => setModal(null)}
+            demoMembers={registrations.map((member, index) => ({ id: index === 0 ? 'demo' : 'demo-' + member.number, fullName: member.name, email: member.email }))}
+            onImported={(property, eventId) => {
+              setProperties((current) => [property, ...current.filter((item) => item.id !== property.id)]);
+              if (eventId) setEvents((current) => current.map((event) => {
+                if (event.id !== eventId) return event;
+                const next = { ...event };
+                if (property.ownerId === session.user.id && ['registered', 'attended'].includes(event.registrationStatus)) {
+                  next.selectedPropertyIds = [...new Set([...(event.selectedPropertyIds || []), property.id])];
+                }
+                if (!isSupabaseConfigured) next.demoRegisteredPropertyIds = [...new Set([...(event.demoRegisteredPropertyIds || []), property.id])];
+                return next;
+              }));
+            }} />
+        : typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
         : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' ? modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
@@ -373,7 +389,7 @@ function Events({ events, role, setModal }) {
   </>;
 }
 
-function Properties({ properties, events, setModal, live, currentUserId, currentUserName }) {
+function Properties({ properties, events, setModal, live, role, currentUserId, currentUserName }) {
   const [query, setQuery] = useState('');
   const [eventId, setEventId] = useState('');
   const [eventResults, setEventResults] = useState(null);
@@ -410,7 +426,10 @@ function Properties({ properties, events, setModal, live, currentUserId, current
   const updateFilter = (name, value) => setFilters((current) => ({ ...current, [name]: value }));
   const resetFilters = () => setFilters({ ...EMPTY_PROPERTY_FILTERS });
   return <>
-    <PageHeading eyebrow="Portfolio" title="My properties" copy="Maintain your holdings and choose which properties to present at each council event." action={<button className="button primary" onClick={() => setModal('property')}><Plus size={17} /> Add property</button>} />
+    <PageHeading eyebrow="Portfolio" title="My properties" copy="Maintain your holdings and choose which properties to present at each council event." action={<div className="property-page-actions">
+      {role === 'admin' && <button className="button secondary" type="button" onClick={() => setModal('property-import')}>Import property PDFs</button>}
+      <button className="button primary" type="button" onClick={() => setModal('property')}><Plus size={17} /> Add property</button>
+    </div>} />
     <div className="toolbar property-toolbar"><label className="search-field wide"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search properties" placeholder="Search by name, location, or type" /></label>
       <select className="property-event-filter" aria-label="Filter properties by meeting or event" value={selectedEventId || ''} onChange={(event) => { setEventResults(null); setEventId(event.target.value); }}>
         <option value="">All meetings and events</option>
@@ -1458,7 +1477,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         if (type === 'property') {
           const typeName = data.get('type');
           const category = typeName.startsWith('Land') ? 'Land' : typeName.startsWith('Residential') || typeName === 'Apartments' || typeName.startsWith('Multifamily') ? 'Residential' : 'Commercial';
-          const propertyValues = { title: data.get('title'), description: data.get('description'), motivation: Number(data.get('motivation')), controlType: data.get('controlType'), category, subtype: typeName, address: data.get('address'), websiteUrl: normalizeWebsiteUrl(data.get('websiteUrl')), city: 'Pending', state: 'SC', postalCode: '00000', value: parseFormattedNumber(data.get('value')), debt: parseFormattedNumber(data.get('debt')), noi: parseFormattedNumber(data.get('noi')), zoning: data.get('zoning'), rent: parseFormattedNumber(data.get('rent')) || null, rentPeriod: data.get('rentPeriod'), acreage: parseFormattedNumber(data.get('acreage')) || null, squareFeet: parseFormattedNumber(data.get('squareFeet')) || null, bedrooms: isResidential ? Number(data.get('bedrooms')) || null : null, bathrooms: isResidential ? Number(data.get('bathrooms')) || null : null, loadingBayDoors: isCommercial ? Number(data.get('loadingBayDoors')) || null : null, rollUpDoors: isCommercial ? Number(data.get('rollUpDoors')) || null : null, tenantCount: isCommercial ? Number(data.get('tenantCount')) || null : null };
+          const propertyValues = { title: data.get('title'), description: data.get('description'), motivation: Number(data.get('motivation')), controlType: data.get('controlType'), category, subtype: typeName, address: data.get('address'), websiteUrl: normalizeWebsiteUrl(data.get('websiteUrl')), city: data.get('city')?.trim() || 'Pending', state: data.get('state')?.trim().toUpperCase() || 'SC', postalCode: data.get('postalCode')?.trim() || '00000', value: parseFormattedNumber(data.get('value')), debt: parseFormattedNumber(data.get('debt')), noi: parseFormattedNumber(data.get('noi')), zoning: data.get('zoning'), rent: parseFormattedNumber(data.get('rent')) || null, rentPeriod: data.get('rentPeriod'), acreage: parseFormattedNumber(data.get('acreage')) || null, squareFeet: parseFormattedNumber(data.get('squareFeet')) || null, bedrooms: isResidential ? Number(data.get('bedrooms')) || null : null, bathrooms: isResidential ? Number(data.get('bathrooms')) || null : null, loadingBayDoors: isCommercial ? Number(data.get('loadingBayDoors')) || null : null, rollUpDoors: isCommercial ? Number(data.get('rollUpDoors')) || null : null, tenantCount: isCommercial ? Number(data.get('tenantCount')) || null : null };
           const property = selectedProperty
             ? await updateProperty(selectedProperty.id, propertyValues)
             : await createProperty(userId, propertyValues);
@@ -1592,6 +1611,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <label>Property Type<select name="type" value={propertyType} onChange={(event) => setPropertyType(event.target.value)}><option>Commercial</option><option>Apartments</option><option>Multifamily 2–4 units</option><option>Residential</option><option>Residential · SFH</option><option>Residential · Townhome</option><option>Residential · Condo</option><option>Land · Residential</option><option>Land · Commercial</option><option>Land · Unrestricted</option></select></label>
         <label>Zoning<input name="zoning" defaultValue={selectedProperty?.zoning === '—' ? '' : selectedProperty?.zoning || ''} placeholder="C-2" /></label>
         <label className="full">Address<input name="address" required defaultValue={selectedProperty?.addressLine1 || selectedProperty?.address || ''} /></label>
+        <label>City<input name="city" defaultValue={selectedProperty?.city || ''} /></label>
+        <label>State or province<input name="state" maxLength={2} defaultValue={selectedProperty?.state || ''} /></label>
+        <label>ZIP or postal code<input name="postalCode" maxLength={12} defaultValue={selectedProperty?.postalCode || ''} /></label>
         <label>Market value<FormattedNumberInput name="value" currency decimals={2} required defaultValue={selectedProperty?.value} placeholder="$0.00" /></label>
         <label>Debt<FormattedNumberInput name="debt" currency decimals={2} required defaultValue={selectedProperty?.debt} placeholder="$0.00" /></label>
         <label>NOI<FormattedNumberInput name="noi" currency decimals={2} defaultValue={selectedProperty?.noi} placeholder="$0.00" /></label>

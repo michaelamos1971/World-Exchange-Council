@@ -14,7 +14,9 @@ export const toProperty = (row) => ({
   type: row.subtype || row.category,
   addressLine1: row.address_line_1,
   address: [row.address_line_1, row.city, row.state].filter(Boolean).join(', '),
+  city: row.city || '',
   state: row.state || '',
+  postalCode: row.postal_code || '',
   websiteUrl: row.website_url || null,
   value: Number(row.market_value),
   debt: Number(row.debt),
@@ -573,4 +575,17 @@ export async function loadEventAttendeeEmails(eventId) {
   if (error?.code === 'PGRST202') throw new Error('Run the attendee email SQL in Supabase first.');
   if (error) throw error;
   return (data || []).filter((email) => /^[^\s<>;,]+@[^\s<>;,]+$/.test(email));
+}
+
+export async function importPdfProperty({ id, property, ownerId, newMember, eventId }) {
+  const { data, error } = await supabase.rpc('admin_import_pdf_property', {
+    p_import_id: id,
+    p_property: property,
+    p_owner_id: ownerId || null,
+    p_new_member: newMember || null,
+    p_event_id: eventId || null,
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the property PDF import SQL in Supabase first.');
+  if (error) throw error;
+  return toProperty(data);
 }
