@@ -15,6 +15,15 @@ test('assigns balancing boot to the lower-equity side', () => {
   assert.equal(result.theirsBoot, 50000);
 });
 
+test('compares cash at face value and leaves boot blank for an unpriced Have / Want entry', () => {
+  const property = { value: 800000, debt: 250000 };
+  const cash = { value: 100000, debt: 0 };
+  assert.equal(calculateOfferComparison(property, cash).theirsBoot, 450000);
+  assert.deepEqual(calculateOfferComparison(cash, { value: null, debt: null }), {
+    oursEquity: 100000, theirsEquity: null, boot: null, oursBoot: null, theirsBoot: null,
+  });
+});
+
 test('only allows the signed-in user to offer their own properties', () => {
   const properties = [
     { id: 'ours-1', ownerId: 'current-user' },

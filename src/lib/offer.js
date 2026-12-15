@@ -1,13 +1,16 @@
 export function calculateOfferComparison(ours, theirs) {
-  const oursEquity = ours ? Number(ours.value) - Number(ours.debt) : 0;
-  const theirsEquity = theirs ? Number(theirs.value) - Number(theirs.debt) : 0;
-  const boot = ours && theirs ? Math.abs(oursEquity - theirsEquity) : 0;
+  const equity = (asset) => asset?.value == null || asset.debt == null
+    ? null : Number(asset.value) - Number(asset.debt);
+  const oursEquity = equity(ours);
+  const theirsEquity = equity(theirs);
+  const hasValues = oursEquity !== null && theirsEquity !== null;
+  const boot = hasValues ? Math.abs(oursEquity - theirsEquity) : null;
   return {
     oursEquity,
     theirsEquity,
     boot,
-    oursBoot: ours && theirs && oursEquity < theirsEquity ? boot : 0,
-    theirsBoot: ours && theirs && theirsEquity < oursEquity ? boot : 0,
+    oursBoot: hasValues ? (oursEquity < theirsEquity ? boot : 0) : null,
+    theirsBoot: hasValues ? (theirsEquity < oursEquity ? boot : 0) : null,
   };
 }
 

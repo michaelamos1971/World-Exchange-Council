@@ -171,6 +171,49 @@ export async function createExchangeProposal(_userId, values) {
   return data;
 }
 
+const toEventAssetOffer = (row) => ({
+  id: row.id,
+  eventId: row.event_id,
+  recipientId: row.recipient_id,
+  from: row.offered_asset.owner_name,
+  to: row.requested_asset.owner_name,
+  offered: row.offered_asset.label,
+  requested: row.requested_asset.label,
+  boot: row.proposed_boot,
+  status: row.status === 'proposed' ? 'Awaiting response' : 'Accepted',
+  visible: '2 parties + admin',
+});
+
+export async function createEventAssetOffer(eventId, offered, requested, notes) {
+  const { data, error } = await supabase.rpc('create_event_asset_exchange_offer', {
+    p_event_id: eventId,
+    p_offered_kind: offered.kind,
+    p_offered_id: offered.id,
+    p_requested_kind: requested.kind,
+    p_requested_id: requested.id,
+    p_ours_notes: notes.get('oursNotes'),
+    p_theirs_notes: notes.get('theirsNotes'),
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the event asset exchange offers SQL (0033) in Supabase first.');
+  if (error) throw error;
+  return toEventAssetOffer(data);
+}
+
+export async function loadEventAssetOffers(eventId) {
+  const rows = await loadAllRows(() => {
+    const query = supabase.from('event_asset_exchange_offers').select('id, event_id, recipient_id, offered_asset, requested_asset, proposed_boot, status')
+      .order('created_at').order('id');
+    return eventId ? query.eq('event_id', eventId) : query;
+  });
+  return rows.map(toEventAssetOffer);
+}
+
+export async function acceptEventAssetOffer(offerId) {
+  const { error } = await supabase.from('event_asset_exchange_offers')
+    .update({ status: 'accepted' }).eq('id', offerId).select('id').single();
+  if (error) throw error;
+}
+
 export async function createProperty(userId, values) {
   const { data, error } = await supabase.from('properties').insert({
     owner_id: userId,
@@ -418,7 +461,7 @@ export async function loadHaveWantEntries(eventId) {
 
 export async function loadEventOfferProperties(eventId) {
   const rows = await loadAllRows(() => supabase.from('event_properties')
-    .select('id, display_code, property:properties!event_properties_property_id_fkey!inner(id, owner_id, title, market_value, debt, status, owner:profiles!properties_owner_id_fkey(full_name, is_active))')
+    .select('id, display_code, property:properties!event_properties_property_id_fkey!inner(id, owner_id, title, market_value, debt, owner:profiles!properties_owner_id_fkey(full_name))')
     .eq('event_id', eventId)
     .is('removed_at', null)
     .order('display_code')
@@ -431,7 +474,6 @@ export async function loadEventOfferProperties(eventId) {
     title: property.title,
     value: Number(property.market_value),
     debt: Number(property.debt),
-    canRequest: property.owner?.is_active === true && property.status !== 'inactive',
   }));
 }
 
