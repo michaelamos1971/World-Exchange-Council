@@ -607,18 +607,29 @@ export async function savePropertyListingContact(propertyId, contact) {
   if (error) throw error;
 }
 
+const rosterCurrency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+const toEventOperationsRow = (row) => ({
+  id: row.id,
+  userId: row.user_id,
+  number: row.participant_number,
+  name: row.profile?.full_name || 'Council member',
+  statusKey: row.status,
+  status: ({ pending_payment: 'Pending payment', registered: 'Registered', attended: 'Attended', cancelled: 'Cancelled', no_show: 'No show' })[row.status] || row.status,
+  payment: rosterCurrency.format(Number(row.amount_paid || 0)),
+});
+
 export async function loadEventOperationsRoster(eventId) {
   const { data, error } = await supabase.from('event_registrations')
-    .select('id, participant_number, status, amount_paid, profile:profiles!event_registrations_user_id_fkey(full_name)')
+    .select('id, user_id, participant_number, status, amount_paid, profile:profiles!event_registrations_user_id_fkey(full_name)')
     .eq('event_id', eventId)
     .order('participant_number');
   if (error) throw error;
-  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
-  return data.map((row) => ({
-    id: row.id,
-    number: row.participant_number,
-    name: row.profile?.full_name || 'Council member',
-    status: ({ pending_payment: 'Pending payment', registered: 'Registered', attended: 'Attended', cancelled: 'Cancelled', no_show: 'No show' })[row.status] || row.status,
-    payment: dollars.format(Number(row.amount_paid || 0)),
-  }));
+  return data.map(toEventOperationsRow);
+}
+
+export async function adminRegisterEventMember(eventId, userId) {
+  const { data, error } = await supabase.rpc('admin_register_event_member', { p_event_id: eventId, p_user_id: userId });
+  if (error?.code === 'PGRST202') throw new Error('Run the admin event registration SQL in Supabase first.');
+  if (error) throw error;
+  return { ...data, registration: toEventOperationsRow(data.registration) };
 }

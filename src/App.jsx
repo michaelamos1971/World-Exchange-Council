@@ -1268,19 +1268,44 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
 }
 
 function Admin({ events, setEvents, live, notify, currentUserId, managedEvent, onOpenEvent }) {
-  const roster = live ? [] : registrations;
-  const [attendance, setAttendance] = useState(Object.fromEntries(roster.map((r) => [r.number, r.attendance])));
   const [section, setSection] = useState('events');
-  const event = events[0] || { id: 'none', registered: 0, capacity: 1, price: 0 };
+  const [eventId, setEventId] = useState('');
+  const [demoRosters, setDemoRosters] = useState(() => ({
+    e1: registrations.map((item, index) => ({
+      ...item, userId: index === 0 ? 'demo' : 'demo-' + item.number,
+      statusKey: item.attendance ? 'attended' : 'registered',
+      status: item.attendance ? 'Attended' : 'Registered', payment: '$45.00',
+    })),
+  }));
+  const councilEvents = manageableEvents(events);
+  const event = managedEvent || councilEvents.find((item) => item.id === eventId) ||
+    councilEvents.find((item) => item.status === 'Open') || councilEvents[0];
+  const demoMembers = live ? [] : registrations.map((item, index) => ({
+    id: index === 0 ? 'demo' : 'demo-' + item.number, fullName: item.name, email: item.email,
+  }));
+
+  function onRegistered(id, result, roster) {
+    if (!live) setDemoRosters((current) => ({ ...current, [id]: roster }));
+    setEvents((current) => current.map((item) => {
+      if (item.id !== id) return item;
+      const next = { ...item, registered: result.registeredCount };
+      if (result.registration.userId === currentUserId) {
+        next.registrationStatus = result.registration.statusKey;
+        next.participantNumber = result.registration.number;
+        next.isRegistered = ['pending_payment', 'registered', 'attended'].includes(result.registration.statusKey);
+      }
+      return next;
+    }));
+  }
+
   return <>
-    <PageHeading eyebrow="Council operations" title="Administration" copy="Manage events, registrations, attendance, payments, and council user accounts." />
+    <PageHeading eyebrow="Council operations" title="Administration" copy="Manage event registrations and council user accounts." />
     <div className="admin-tabs"><button className={section === 'events' ? 'active' : ''} onClick={() => setSection('events')}><CalendarDays size={16} /> Event operations</button><button className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}><Users size={16} /> User maintenance</button></div>
-    {section === 'events' ? managedEvent
-      ? <ManagedEventRoster key={managedEvent.id} event={managedEvent} live={live} onOpenEvent={onOpenEvent}
-          demoRoster={managedEvent.id === 'e1' ? roster.map((item) => ({ ...item, status: item.attendance ? 'Attended' : 'Registered' })) : []} />
-      : <>
-      <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
-      <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
+    {section === 'events' ? <>
+      {!managedEvent && <EventBoardSelector events={councilEvents} role="admin" selectedEventId={event?.id || ''} onChange={setEventId} />}
+      {event ? <ManagedEventRoster key={event.id} event={event} live={live} onOpenEvent={onOpenEvent}
+        demoRoster={demoRosters[event.id] || []} demoMembers={demoMembers} onRegistered={onRegistered} notify={notify} />
+        : <p>No council meetings or events are available.</p>}
     </> : <UserMaintenance live={live} notify={notify} currentUserId={live ? currentUserId : 'demo-0'} />}
   </>;
 }

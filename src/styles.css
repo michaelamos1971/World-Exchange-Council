@@ -280,3 +280,8 @@ main { grid-column: 2; min-width: 0; }
 .event-management-control select { width: 100%; min-height: 38px; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
 .event-management-status { padding: 10px 14px; font-size: 13px; }
 .managed-event-overview .hero-actions { flex-wrap: wrap; }
+
+.admin-event-register { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; padding: 0 20px 16px; }
+.admin-event-register label { display: grid; gap: 5px; flex: 1 1 230px; min-width: 0; }
+.admin-event-register select { min-height: 38px; width: 100%; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); }
+.admin-event-register p { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; }
