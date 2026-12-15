@@ -1783,25 +1783,6 @@ function EventOfferAssetPicker({ label, groups, assetKey, onChange, loading, dis
   </select></label>;
 }
 
-function EventOfferInventory({ event, sections, participants }) {
-  return <section className="offer-event-inventory" aria-label="Meeting or event resources">
-    <h3>{event.title} · {event.date}</h3>
-    {offerEventSections.map(({ key, title, describe }) => {
-      const result = sections?.[key];
-      const rows = result?.status === 'fulfilled' ? result.value : [];
-      return <details key={key} open={key === 'properties'}>
-        <summary>{title}{result?.status === 'fulfilled' ? ' (' + rows.length + ')' : ''}</summary>
-        {!result ? <p role="status">Loading…</p> : result.status === 'rejected' ? <p role="alert">Could not load {title.toLowerCase()}. {result.reason?.message}</p>
-          : rows.length ? <ul>{rows.map((entry) => <li key={entry.id}>
-            <strong>{describe ? describe(entry) : offerPropertyLabel(entry)}</strong>
-            <span>{eventName(participants, entry.userId || entry.ownerId, entry.name || entry.ownerName)}</span>
-            {entry.notes && <span>{entry.notes}</span>}
-          </li>)}</ul> : <p>No entries for this meeting or event.</p>}
-      </details>;
-    })}
-  </section>;
-}
-
 function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, setOffers, notify, live, userId, role, managedEvent, profileName, ownerEventNumber }) {
   const offerEvent = type === 'offer' ? managedEvent : null;
   const offerEventId = offerEvent?.id;
@@ -2127,12 +2108,13 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select any of your properties you want presented at this meeting. You can return to this event later to add or remove properties.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity · {property.status}</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any properties registered to your account. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
       <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
-      {offerEvent && <EventOfferInventory key={offerEventId} event={offerEvent} sections={offerSections} participants={offerParticipants} />}
       <div className="form-grid">{offerEvent ? <>
         <EventOfferAssetPicker label="Your property or asset" groups={eventAssetGroups} assetKey={offeredAssetKey}
           onChange={setOfferedAssetKey} loading={!offerSections} disabled={busy} />
         <EventOfferAssetPicker label="Other party" groups={eventAssetGroups} assetKey={requestedAssetKey}
           onChange={setRequestedAssetKey} loading={!offerSections} disabled={busy} />
+        {offerEventSections.filter(({ key }) => offerSections?.[key]?.status === 'rejected').map(({ key, title }) =>
+          <p className="field-note full" key={key} role="alert">Unable to load {title.toLowerCase()}. {offerSections[key].reason?.message}</p>)}
         {sameOwner && <p className="field-note full" role="status">Choose assets from two different participants.</p>}
       </> : <>
         <label>Your property<select value={offeredAsset?.id || ''} onChange={(event) => setOfferedPropertyId(event.target.value)} required disabled={!offerableProperties.length}><option value="" disabled>{offerableProperties.length ? 'Select your property' : 'No properties registered to your account'}</option>{offerableProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>
