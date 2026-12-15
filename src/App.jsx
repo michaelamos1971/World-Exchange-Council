@@ -1,4 +1,4 @@
-import { eventName, formatEventName, useEventParticipants } from './lib/eventParticipantLabels';
+import { eventName, formatEventName, useEventParticipants, useWorksheetParticipants } from './lib/eventParticipantLabels';
 import { propertyCategory, propertyTypes } from './lib/propertyTypes';
 import ManagedEventRoster from './components/ManagedEventRoster';
 import PropertyContact from './components/PropertyContact';
@@ -564,10 +564,28 @@ function BoardEntryActions({ entry, disabled, removingId, onEdit, onRemove }) {
 const reportMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const reportAmount = (value) => value == null || value === '' ? '' : reportMoney.format(Number(value) || 0);
 
+function WorksheetParticipantStatus({ lookup }) {
+  if (lookup.loading) return <p role="status" className="field-note">Loading event numbers…</p>;
+  if (!lookup.error) return null;
+  return <div className="error-banner" role="alert">
+    <div><strong>Event numbers are unavailable.</strong><span>{lookup.error}</span></div>
+    <button className="button secondary" type="button" onClick={lookup.refresh}>Retry</button>
+  </div>;
+}
+
+function WorksheetParticipantName({ lookup, entry }) {
+  const number = lookup.participants.get(entry.userId)?.number;
+  return <>
+    <strong>{eventName(lookup.participants, entry.userId, entry.name)}</strong>
+    {!lookup.loading && !lookup.error && number == null && <small>No event number</small>}
+  </>;
+}
+
 function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
-  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
+  const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
+  const { participants } = participantLookup;
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyCashPaperDraft);
@@ -683,16 +701,17 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
   return <>
     <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy={isAdmin ? 'Record the cash or paper available for a specific meeting or event.' : 'Revisit the cash and paper information recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <WorksheetParticipantStatus lookup={participantLookup} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Cash and Paper"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
-      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      disabled={loading || participantLookup.loading || Boolean(participantLookup.error) || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .23], ['Amount', .14], ['Type', .12], ['Notes', .44]],
         rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), reportAmount(entry.amount), entry.instrument === 'cash' ? 'Cash' : 'Paper', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Entry ID</th><th>Participant</th><th>Amount</th><th>Cash or Paper</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
@@ -702,7 +721,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><WorksheetParticipantName lookup={participantLookup} entry={entry} /></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
@@ -723,7 +742,8 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
 function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
-  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
+  const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
+  const { participants } = participantLookup;
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyHaveWantDraft);
@@ -837,16 +857,17 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   return <>
     <PageHeading eyebrow="Exchange interests" title="Have / Want" copy={isAdmin ? 'Record what each council member has available and what they want for a specific meeting or event.' : 'Revisit the Have / Want information recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <WorksheetParticipantStatus lookup={participantLookup} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Have / Want"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
-      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      disabled={loading || participantLookup.loading || Boolean(participantLookup.error) || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .20], ['Type', .11], ['Description', .31], ['Notes', .31]],
         rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), entry.entryType === 'have' ? 'Have' : 'Want', entry.description, entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Have / Want needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Participant exchange interests</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Description</th><th>Have or Want</th><th>Notes</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Entry ID</th><th>Participant</th><th>Description</th><th>Have or Want</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
@@ -856,7 +877,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{entry.description}</strong></td><td><span className={`status ${entry.entryType === 'have' ? 'success' : 'warning'}`}>{entry.entryType === 'have' ? 'Have' : 'Want'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><WorksheetParticipantName lookup={participantLookup} entry={entry} /></td><td><strong>{entry.description}</strong></td><td><span className={`status ${entry.entryType === 'have' ? 'success' : 'warning'}`}>{entry.entryType === 'have' ? 'Have' : 'Want'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
@@ -877,7 +898,8 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
 function PersonalPropertyServices({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
-  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
+  const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
+  const { participants } = participantLookup;
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
@@ -991,16 +1013,17 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
   return <>
     <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy={isAdmin ? 'Record personal property and services for a specific meeting or event.' : 'Revisit the personal property and services recorded for meetings and events you attended.'} />
     <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <WorksheetParticipantStatus lookup={participantLookup} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Personal Property and Services"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
-      disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
+      disabled={loading || participantLookup.loading || Boolean(participantLookup.error) || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .21], ['Value', .13], ['Type', .17], ['Notes', .42]],
         rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), reportAmount(entry.value), entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Personal Property and Services needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
       <div className="table-wrap"><table className="cash-paper-table">
-        <thead><tr><th>ID</th><th>Name</th><th>Value</th><th>Personal Property or Service</th><th>Notes</th><th>Actions</th></tr></thead>
+        <thead><tr><th>Entry ID</th><th>Participant</th><th>Value</th><th>Personal Property or Service</th><th>Notes</th><th>Actions</th></tr></thead>
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
@@ -1010,7 +1033,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Describe the property or service" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><WorksheetParticipantName lookup={participantLookup} entry={entry} /></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
