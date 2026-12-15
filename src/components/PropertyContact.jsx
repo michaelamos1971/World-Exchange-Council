@@ -1,10 +1,11 @@
+import { formatEventName } from '../lib/eventParticipantLabels';
 import React, { useEffect, useState } from 'react';
 import { loadPropertyContact, savePropertyListingContact } from '../lib/data';
 
 const emptyContact = { listingName: '', listingEmail: '', listingPhone: '' };
 const allowEmail = /^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/;
 
-export default function PropertyContact({ property, live, edit = false, onSaved, notify }) {
+export default function PropertyContact({ property, live, edit = false, onSaved, notify, ownerEventNumber }) {
   const [contact, setContact] = useState(live ? null : {
     ownerName: property.ownerName,
     ...emptyContact,
@@ -71,7 +72,7 @@ export default function PropertyContact({ property, live, edit = false, onSaved,
     {loading && <p role="status">Loading contact details…</p>}
     {error && <p className="modal-global-error" role="alert">{error}</p>}
     {!loading && <>
-      <p><strong>{hasListing ? 'Listing agent' : 'Owner'}</strong>{name ? ' · ' + name : ''}</p>
+      <p><strong>{hasListing ? 'Listing agent' : 'Owner'}</strong>{name ? ' · ' + (hasListing ? name : formatEventName(name, ownerEventNumber)) : ''}</p>
       {(email || phone) ? <div className="property-contact-links">
         {email && (allowEmail.test(email) ? <a href={'mailto:' + encodeURIComponent(email).replace('%40', '@')}>{email}</a> : <span>{email}</span>)}
         {phone && (phoneLink ? <a href={'tel:' + phoneLink}>{phone}</a> : <span>{phone}</span>)}

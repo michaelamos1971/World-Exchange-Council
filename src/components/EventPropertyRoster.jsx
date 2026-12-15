@@ -1,7 +1,9 @@
+import { eventName, useEventParticipants } from '../lib/eventParticipantLabels';
 import React, { useEffect, useState } from 'react';
 import { loadEventPropertyRoster, registerPropertyForEvent, removeEventProperties } from '../lib/data';
 
-export default function EventPropertyRoster({ event, properties, live, onChange, notify }) {
+export default function EventPropertyRoster({ event, properties, live, onChange, notify, demoParticipants }) {
+  const participants = useEventParticipants(event.id, live, demoParticipants);
   const [registeredIds, setRegisteredIds] = useState(live ? [] : () => [
     ...new Set([...(event.selectedPropertyIds || []), ...(event.demoRegisteredPropertyIds || [])]),
   ]);
@@ -84,7 +86,7 @@ export default function EventPropertyRoster({ event, properties, live, onChange,
         <label className="full">Property to register
           <select value={propertyId} disabled={locked || !available.length} onChange={(eventChange) => setPropertyId(eventChange.target.value)}>
             <option value="">{available.length ? 'Select a property' : 'No additional properties available'}</option>
-            {available.map((property) => <option key={property.id} value={property.id}>{[property.title, property.ownerName, property.address].filter(Boolean).join(' · ')}</option>)}
+            {available.map((property) => <option key={property.id} value={property.id}>{[property.title, eventName(participants, property.ownerId, property.ownerName), property.address].filter(Boolean).join(' · ')}</option>)}
           </select>
         </label>
         <button className="button primary" type="submit" disabled={locked || !propertyId}>Register property</button>
@@ -94,7 +96,7 @@ export default function EventPropertyRoster({ event, properties, live, onChange,
         {registeredIds.map((id) => {
           const property = byId.get(id);
           return <li key={id}>
-            <div><strong>{codes[id] ? codes[id] + ' · ' : ''}{property?.title || 'Property record'}</strong>{property?.ownerName && <small>{property.ownerName}</small>}</div>
+            <div><strong>{codes[id] ? codes[id] + ' · ' : ''}{property?.title || 'Property record'}</strong>{property?.ownerName && <small>{eventName(participants, property.ownerId, property.ownerName)}</small>}</div>
             <button type="button" className="button secondary event-property-remove" disabled={locked} onClick={() => remove(id)} aria-label={'Remove ' + (property?.title || 'property')}>Remove</button>
           </li>;
         })}

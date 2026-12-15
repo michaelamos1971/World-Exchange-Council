@@ -1,3 +1,4 @@
+import { eventName, formatEventName, useEventParticipants } from './lib/eventParticipantLabels';
 import { propertyCategory, propertyTypes } from './lib/propertyTypes';
 import ManagedEventRoster from './components/ManagedEventRoster';
 import PropertyContact from './components/PropertyContact';
@@ -106,6 +107,11 @@ const registrations = [
   { number: 3, name: 'Priya Shah', email: 'priya@example.com', properties: '3A', payment: 'Paid', attendance: false },
   { number: 4, name: 'Michael Foster', email: 'michael@example.com', properties: '4A', payment: 'Comp', attendance: false },
 ];
+const demoParticipants = new Map([['e1', new Map([
+  ...registrations.map((item) => ['demo-' + item.number, { name: item.name, number: item.number }]),
+  ['demo', { name: registrations[0].name, number: registrations[0].number }],
+])]]);
+
 
 const money = (value) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
 const controlTypeOptions = [
@@ -290,7 +296,7 @@ function App() {
             }} />
         : typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
-        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} managedEvent={managedEvent} />)}
+        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} managedEvent={managedEvent} profileName={profileName} ownerEventNumber={typeof modal === "object" ? modal.ownerEventNumber : undefined} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -346,6 +352,7 @@ function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profil
   if (managedEvent) return <section className="panel managed-event-overview">
     <h2>{managedEvent.title}</h2>
     <p>{[managedEvent.date, managedEvent.time, managedEvent.location].filter(Boolean).join(' · ')}</p>
+    {managedEvent.participantNumber && <p>Participant · {formatEventName(profileName, managedEvent.participantNumber)}</p>}
     <div className="hero-actions">
       <button type="button" className="button primary" onClick={() => onOpenEvent(managedEvent)}>Open event details</button>
       <button type="button" className="button secondary" onClick={() => onNavigate('admin')}>View registration roster</button>
@@ -358,7 +365,7 @@ function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profil
   return <>
     <section className="welcome-panel">
       <div><p className="eyebrow light">Council workspace</p><h1>Welcome, {profileName?.split(' ')[0] || 'member'}.</h1><p>{registeredEvents.length ? 'Your registered meetings, selected properties, and exchange activity are ready to review.' : 'You have no upcoming registrations. Open the calendar to choose a meeting or event.'}</p><div className="hero-actions"><button className="button light" onClick={() => onNavigate('events')}>Review events <ArrowRight size={17} /></button><button className="button ghost-light" onClick={() => onNavigate('properties')}>Manage properties</button></div></div>
-      <div className="meeting-ticket"><span className="ticket-label">NEXT REGISTERED EVENT</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>{event.participantNumber ? `#${event.participantNumber}` : '—'}</b><span>Properties</span><b>{selectedPropertyCount ? `${selectedPropertyCount} selected` : 'None selected'}</b></div></div>
+      <div className="meeting-ticket"><span className="ticket-label">NEXT REGISTERED EVENT</span><strong>{event.date.split(',')[0]}</strong><h2>{event.title}</h2><p><MapPin size={15} /> {event.location}</p><div><span>Participant</span><b>{event.participantNumber ? formatEventName(profileName, event.participantNumber) : '—'}</b><span>Properties</span><b>{selectedPropertyCount ? `${selectedPropertyCount} selected` : 'None selected'}</b></div></div>
     </section>
 
     <section className="metric-grid">
@@ -441,6 +448,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
   const councilEvents = events.filter((event) => !event.isExternal);
   const selectedEvent = managedEvent || councilEvents.find((event) => event.id === eventId);
   const selectedEventId = selectedEvent?.id;
+  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
 
   useEffect(() => {
     if (!live || !selectedEventId) return;
@@ -463,7 +471,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [filters, setFilters] = useState(EMPTY_PROPERTY_FILTERS);
   const filterableProperties = eventProperties.map((property) => ({ ...property, ownerId: property.ownerId || currentUserId, ownerName: property.ownerName || currentUserName }));
-  const propertyOwners = [...new Map(filterableProperties.map((property) => [property.ownerId, property.ownerName]).filter(([, ownerName]) => ownerName)).entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
+  const propertyOwners = [...new Map(filterableProperties.map((property) => [property.ownerId, property.ownerName]).filter(([, ownerName]) => ownerName)).entries()].map(([id, name]) => ({ id, name: eventName(participants, id, name) })).sort((a, b) => a.name.localeCompare(b.name));
   const filterTypes = [...new Set([...propertyTypes, ...filterableProperties.map((property) => property.type).filter(Boolean)])].sort();
   const propertyStates = [...new Set(filterableProperties.map(getPropertyState).filter(Boolean))].sort();
   const activeFilterCount = Object.values(filters).filter((value) => value !== '').length;
@@ -498,7 +506,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
     {eventError && <div className="error-banner" role="alert"><strong>Could not load event properties.</strong><span>{eventError}</span></div>}
     <div className="property-grid">{shown.map((property) => <article className="property-card" key={property.id}>
       <div className="property-banner"><div className="building-shape"><Building2 /></div><span className={`status ${property.status === 'Available' ? 'success' : ''}`}>{property.status}</span></div>
-      <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p>{property.websiteUrl && <a className="property-website" href={property.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={14} /></a>}<div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta">{property.squareFeet ? <span>{Number(property.squareFeet).toLocaleString('en-US', { maximumFractionDigits: 0 })} sq ft</span> : null}{property.acreage ? <span>{Number(property.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 })} acres</span> : null}{!property.squareFeet && !property.acreage ? <span>{property.size}</span> : null}{property.rent ? <span>{money(property.rent)} / {property.rentPeriod === 'annual' ? 'year' : 'month'}</span> : null}{property.bedrooms ? <span>{property.bedrooms} bedrooms</span> : null}{property.bathrooms ? <span>{property.bathrooms} bathrooms</span> : null}{property.loadingBayDoors ? <span>{property.loadingBayDoors} loading docks</span> : null}{property.rollUpDoors ? <span>{property.rollUpDoors} roll-up doors</span> : null}{property.tenantCount ? <span>{property.tenantCount} tenants</span> : null}<span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><div className="card-actions"><button className="button secondary" onClick={() => setModal({ type: 'property', property })}>Edit Details</button><button className="text-button" onClick={() => setModal({ type: 'property-view', property })}>View Property <ArrowRight size={15} /></button></div></div>
+      <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p>{selectedEventId && property.ownerName && <p className="property-event-owner">Owner · {eventName(participants, property.ownerId, property.ownerName)}</p>}{property.websiteUrl && <a className="property-website" href={property.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={14} /></a>}<div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta">{property.squareFeet ? <span>{Number(property.squareFeet).toLocaleString('en-US', { maximumFractionDigits: 0 })} sq ft</span> : null}{property.acreage ? <span>{Number(property.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 })} acres</span> : null}{!property.squareFeet && !property.acreage ? <span>{property.size}</span> : null}{property.rent ? <span>{money(property.rent)} / {property.rentPeriod === 'annual' ? 'year' : 'month'}</span> : null}{property.bedrooms ? <span>{property.bedrooms} bedrooms</span> : null}{property.bathrooms ? <span>{property.bathrooms} bathrooms</span> : null}{property.loadingBayDoors ? <span>{property.loadingBayDoors} loading docks</span> : null}{property.rollUpDoors ? <span>{property.rollUpDoors} roll-up doors</span> : null}{property.tenantCount ? <span>{property.tenantCount} tenants</span> : null}<span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><div className="card-actions"><button className="button secondary" onClick={() => setModal({ type: 'property', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>Edit Details</button><button className="text-button" onClick={() => setModal({ type: 'property-view', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>View Property <ArrowRight size={15} /></button></div></div>
     </article>)}</div>
     {!eventLoading && !eventError && !shown.length && <div className="property-empty"><Search size={28} /><h2>No properties found</h2><p>{selectedEvent && !eventProperties.length ? 'No properties visible to you are registered for this event.' : 'Try changing your search or clearing one or more filters.'}</p><button className="button secondary" onClick={() => { setQuery(''); setEventId(''); setEventResults(null); resetFilters(); }}>Clear search and filters</button></div>}
   </>;
@@ -559,6 +567,7 @@ const reportAmount = (value) => value == null || value === '' ? '' : reportMoney
 function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
+  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyCashPaperDraft);
@@ -678,7 +687,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .23], ['Amount', .14], ['Type', .12], ['Notes', .44]],
-        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, reportAmount(entry.amount), entry.instrument === 'cash' ? 'Cash' : 'Paper', entry.notes]) }]} />}
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), reportAmount(entry.amount), entry.instrument === 'cash' ? 'Cash' : 'Paper', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Cash and Paper needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available funds and paper</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -687,17 +696,17 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Amount for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.amount} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, amount: event.target.value }))} /></label></td>
             <td><select aria-label={`Cash or Paper for entry ${entry.id}`} value={editDraft.instrument} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, instrument: event.target.value }))}><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{money(entry.amount)}</strong></td><td><span className={`status ${entry.instrument === 'cash' ? 'success' : 'warning'}`}>{entry.instrument === 'cash' ? 'Cash' : 'Paper'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
             <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving || editingId !== null} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
@@ -714,6 +723,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
 function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
+  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyHaveWantDraft);
@@ -831,7 +841,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .20], ['Type', .11], ['Description', .31], ['Notes', .31]],
-        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, entry.entryType === 'have' ? 'Have' : 'Want', entry.description, entry.notes]) }]} />}
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), entry.entryType === 'have' ? 'Have' : 'Want', entry.description, entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Have / Want needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Participant exchange interests</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -840,17 +850,17 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><input aria-label={`Description for entry ${entry.id}`} type="text" value={editDraft.description} disabled={updating} placeholder="What is available or wanted?" onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} /></td>
             <td><select aria-label={`Have or Want for entry ${entry.id}`} value={editDraft.entryType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, entryType: event.target.value }))}><option value="have">Have</option><option value="want">Want</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{entry.description}</strong></td><td><span className={`status ${entry.entryType === 'have' ? 'success' : 'warning'}`}>{entry.entryType === 'have' ? 'Have' : 'Want'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{entry.description}</strong></td><td><span className={`status ${entry.entryType === 'have' ? 'success' : 'warning'}`}>{entry.entryType === 'have' ? 'Have' : 'Want'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><input aria-label="Description" type="text" value={draft.description} disabled={saving || editingId !== null} placeholder="What is available or wanted?" onChange={(event) => updateDraft('description', event.target.value)} /></td>
             <td><select aria-label="Have or Want" value={draft.entryType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('entryType', event.target.value)}><option value="" disabled>Select one</option><option value="have">Have</option><option value="want">Want</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
@@ -867,6 +877,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
 function PersonalPropertyServices({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
+  const participants = useEventParticipants(selectedEventId, live, demoParticipants);
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
@@ -984,7 +995,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
       makeTables={() => [{ columns: [['ID', .07], ['Member', .21], ['Value', .13], ['Type', .17], ['Notes', .42]],
-        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, entry.name, reportAmount(entry.value), entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service', entry.notes]) }]} />}
+        rows: entries.filter((entry) => entry.eventId === selectedEventId).map((entry) => [entry.id, eventName(participants, entry.userId, entry.name), reportAmount(entry.value), entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service', entry.notes]) }]} />}
     {error && <div className="error-banner" role="alert"><strong>Personal Property and Services needs attention.</strong><span>{error}</span></div>}
     <div className="panel admin-table-panel cash-paper-panel">
       <div className="panel-heading"><div><p className="eyebrow">{isAdmin ? 'Administrator worksheet' : 'Meeting record'}</p><h2>Available personal property and services</h2></div><span className="status success">{entries.length} saved</span></div>
@@ -993,17 +1004,17 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Value for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.value} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, value: event.target.value }))} /></label></td>
             <td><select aria-label={`Personal Property or Service for entry ${entry.id}`} value={editDraft.resourceType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, resourceType: event.target.value }))}><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Describe the property or service" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
             <td><div className="cash-paper-actions"><button type="button" className="button primary" disabled={updating} onClick={saveEdit}>{updating ? 'Saving…' : 'Save'}</button><button type="button" className="button secondary" disabled={updating} onClick={cancelEditing}>Cancel</button></div></td>
           </tr> : <tr key={entry.id}>
-            <td><span className="number-chip">{entry.id}</span></td><td><strong>{entry.name}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
+            <td><span className="number-chip">{entry.id}</span></td><td><strong>{eventName(participants, entry.userId, entry.name)}</strong></td><td><strong>{money(entry.value)}</strong></td><td><span className={`status ${entry.resourceType === 'personal_property' ? 'success' : 'warning'}`}>{entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service'}</span></td><td className="cash-paper-notes">{entry.notes || '—'}</td><td>{isAdmin ? <BoardEntryActions entry={entry} disabled={loading || saving || updating || editingId !== null || removingId !== null} removingId={removingId} onEdit={startEditing} onRemove={removeEntry} /> : <span className="status">View only</span>}</td>
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{user.fullName}</option>)}</select></td>
+            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Value" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.value} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('value', event.target.value)} /></label></td>
             <td><select aria-label="Personal Property or Service" value={draft.resourceType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('resourceType', event.target.value)}><option value="" disabled>Select one</option><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Describe the property or service" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
@@ -1295,12 +1306,12 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
       columns: [['Table', .07], ['Property', .23], ['Value', .11], ['Debt', .11], ['Equity', .11], ['Boot', .17], ['In', .10], ['Out', .10]],
       rows: verifiedBoard.filter((entry) => entry.propertyId || entry.value || entry.debt).map((entry) => {
         const property = byId.get(entry.propertyId);
-        const label = entry.propertyId
+        const propertyLabel = entry.propertyId
           ? [entry.propertyCode || property?.eventDisplayCode, entry.propertyTitle || property?.title || 'Property record', live && !property ? 'Saved details (not currently registered)' : ''].filter(Boolean).join(' · ')
           : '';
         const boot = verifiedBoots.get(entry.id);
         const bootLabel = boot ? reportAmount(boot.amount) + '\n' + bootNote(boot) : '';
-        return [entry.id, label, reportAmount(entry.value), reportAmount(entry.debt),
+        return [entry.id, [propertyLabel, property?.ownerName].filter(Boolean).join('\n'), reportAmount(entry.value), reportAmount(entry.debt),
           reportAmount(zanderTableEquity(entry)), bootLabel,
           entry.in.filter(Boolean).join(', '), entry.out.filter(Boolean).join(', ')];
       }),
@@ -1604,7 +1615,7 @@ function UserMaintenance({ live, notify, currentUserId }) {
   </>;
 }
 
-function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId, role, managedEvent }) {
+function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId, role, managedEvent, profileName, ownerEventNumber }) {
   const offerableProperties = getOfferableProperties(properties, userId, live);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1815,11 +1826,11 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <div><span><CalendarDays size={16} /> Date and time</span><strong>{selectedEvent.date}</strong><small>{selectedEvent.time}</small></div>
         <div><span><MapPin size={16} /> Location</span><strong>{selectedEvent.location}</strong></div>
         <div><span><UserRound size={16} /> Contact</span><strong>{selectedEvent.contact || 'Organizer'}</strong>{selectedEvent.phone && <small>{selectedEvent.phone}</small>}{selectedEvent.contactEmail && <small>{selectedEvent.contactEmail}</small>}</div>
-        <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.isRegistered ? 'You are registered' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : selectedEvent.isRegistered ? 'Your registration is active for this event.' : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
+        <div><span><TicketCheck size={16} /> Registration</span><strong>{selectedEvent.isExternal ? 'Through organizer' : selectedEvent.isRegistered ? 'You are registered' : selectedEvent.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent.isExternal ? 'Confirm availability with the organizer.' : selectedEvent.isRegistered ? (selectedEvent.participantNumber ? formatEventName(profileName, selectedEvent.participantNumber) : 'Your registration is active for this event.') : `${Math.max(0, selectedEvent.capacity - selectedEvent.registered)} seats remain`}</small></div>
       </div>
       {selectedEvent.recurrenceLabel && <p className="event-popup-recurrence"><RefreshCw size={16} /> {selectedEvent.recurrenceLabel}</p>}
       {role === 'admin' && !selectedEvent.isExternal && <EventPropertyRoster
-        key={selectedEvent.id} event={selectedEvent} properties={properties} live={live} notify={notify}
+        key={selectedEvent.id} event={selectedEvent} properties={properties} live={live} notify={notify} demoParticipants={demoParticipants}
         onChange={({ added, removed = [] }) => setEvents((current) => current.map((event) => {
           if (event.id !== selectedEvent.id) return event;
           const next = { ...event, selectedPropertyIds: (event.selectedPropertyIds || []).filter((id) => !removed.includes(id)) };
@@ -1862,7 +1873,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedProperty ? 'Save changes' : 'Save property'}</button></div>
     </form>}
     {type === 'property' && selectedProperty && <PropertyContact key={selectedProperty.id}
-      property={selectedProperty} live={live} edit notify={notify}
+      property={selectedProperty} live={live} edit notify={notify} ownerEventNumber={ownerEventNumber}
       onSaved={(contact) => setProperties((current) => current.map((property) => property.id === selectedProperty.id
         ? { ...property, demoListingContact: contact } : property))} />}
     {type === 'property' && selectedProperty && propertyEventRegistration}
@@ -1870,7 +1881,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       <p className="eyebrow">Property record</p><h2>{selectedProperty.title}</h2><p className="property-view-address"><MapPin size={16} />{selectedProperty.address}</p>{selectedProperty.description && <p className="property-view-description">{selectedProperty.description}</p>}
       <div className="property-view-grid"><div><span>Property Type</span><strong>{selectedProperty.type}</strong></div><div><span>Type of Control</span><strong>{controlTypeLabel(selectedProperty.controlType)}</strong></div><div><span>Motivation</span><strong>{motivationLabel(selectedProperty.motivation)}</strong></div><div><span>Zoning</span><strong>{selectedProperty.zoning}</strong></div><div><span>Market value</span><strong>{money(selectedProperty.value)}</strong></div><div><span>Debt</span><strong>{money(selectedProperty.debt)}</strong></div><div><span>Calculated equity</span><strong>{money(selectedProperty.value - selectedProperty.debt)}</strong></div><div><span>NOI</span><strong>{money(selectedProperty.noi)}</strong></div><div><span>Rent</span><strong>{selectedProperty.rent ? `${money(selectedProperty.rent)} / ${selectedProperty.rentPeriod === 'annual' ? 'year' : 'month'}` : '—'}</strong></div><div><span>Acreage</span><strong>{selectedProperty.acreage ? Number(selectedProperty.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—'}</strong></div><div><span>Square footage</span><strong>{selectedProperty.squareFeet ? Number(selectedProperty.squareFeet).toLocaleString('en-US') : '—'}</strong></div>{selectedProperty.bedrooms ? <div><span>Bedrooms</span><strong>{selectedProperty.bedrooms}</strong></div> : null}{selectedProperty.bathrooms ? <div><span>Bathrooms</span><strong>{selectedProperty.bathrooms}</strong></div> : null}{selectedProperty.loadingBayDoors ? <div><span>Loading docks</span><strong>{selectedProperty.loadingBayDoors}</strong></div> : null}{selectedProperty.rollUpDoors ? <div><span>Roll-up doors</span><strong>{selectedProperty.rollUpDoors}</strong></div> : null}{selectedProperty.tenantCount ? <div><span>Number of Tenants</span><strong>{selectedProperty.tenantCount}</strong></div> : null}</div>
       {selectedProperty.websiteUrl && <a className="property-view-link" href={selectedProperty.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={15} /></a>}
-      <PropertyContact key={selectedProperty.id} property={selectedProperty} live={live} notify={notify} />
+      <PropertyContact key={selectedProperty.id} property={selectedProperty} live={live} notify={notify} ownerEventNumber={ownerEventNumber} />
       {propertyEventRegistration}
       <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Close</button></div>
     </section>}

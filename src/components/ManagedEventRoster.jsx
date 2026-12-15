@@ -1,3 +1,4 @@
+import { formatEventName } from '../lib/eventParticipantLabels';
 import React, { useEffect, useState } from 'react';
 import { adminRegisterEventMember, loadEventOperationsRoster, loadUsers, setEventMemberNumber } from '../lib/data';
 
@@ -139,7 +140,7 @@ export default function ManagedEventRoster({ event, live, demoRoster, demoMember
                 {numberSaving === key ? 'Saving…' : 'Save'}
               </button>
             </form> : item.number || '—'}</td>
-            <td>{item.name}</td><td>{item.propertyCodes?.join(', ') || '—'}</td><td>{item.status}</td><td>{item.payment}</td>
+            <td>{formatEventName(item.name, item.number)}</td><td>{item.propertyCodes?.join(', ') || '—'}</td><td>{item.status}</td><td>{item.payment}</td>
           </tr>;
         })}</tbody>
       </table></div> : <div className="empty-table">No registrations for this meeting or event.</div>}
