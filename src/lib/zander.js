@@ -56,3 +56,23 @@ export function removeZanderSelfReference(board, entryId, direction, index) {
   if (!entry || entry[direction]?.[index] !== entryId) return board;
   return updateZanderRelationship(board, entryId, direction, index, '');
 }
+
+export function removeZanderTable(board, tableId) {
+  const remaining = board.filter((entry) => entry.id !== tableId);
+  if (remaining.length === board.length) return board;
+  const renumbered = new Map(remaining.map((entry, index) => [entry.id, String(index + 1)]));
+  const unique = (values) => [...new Set(values)];
+  const relabel = (values, self) => unique(values.map((id) => renumbered.get(id)).filter((id) => id && id !== self));
+  const pad = (values) => [...values, ...Array(Math.max(0, 4 - values.length)).fill('')];
+
+  return remaining.map((entry) => {
+    const id = renumbered.get(entry.id);
+    const incoming = relabel(entry.in, id);
+    const outgoing = relabel(entry.out, id);
+    return {
+      ...entry, id,
+      in: pad(id === '1' ? unique([...incoming, ...Array.from(renumbered.values()).slice(1)]) : incoming),
+      out: pad(id === '1' ? outgoing : unique(['1', ...outgoing])),
+    };
+  });
+}

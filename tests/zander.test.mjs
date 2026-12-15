@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from '../src/lib/zander.js';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from '../src/lib/zander.js';
 
 test('selecting a registered property assigns it and populates Value and Debt', () => {
   const entry = { id: '1', propertyId: '', value: '', debt: '', boot: '5000' };
@@ -79,4 +79,32 @@ test('every table after table 1 remains Out to table 1 in its first row', () => 
   assert.equal(cleared[1].out[0], '1');
   const changed = updateZanderRelationship(board, '2', 'out', 0, '7');
   assert.equal(changed[1].out[0], '1');
+});
+
+test('removing a table renumbers surviving relationships and repairs the required link to table 1', () => {
+  const original = [
+    { id: '1', propertyId: 'remove', in: ['2', '3'], out: ['2'] },
+    { id: '2', propertyId: 'keep-a', in: ['1', '3'], out: ['1', '3'] },
+    { id: '3', propertyId: 'keep-b', in: ['2'], out: ['1', '2'] },
+  ];
+  const remaining = removeZanderTable(original, '1');
+  assert.deepEqual(remaining.map((item) => [item.id, item.propertyId]), [['1', 'keep-a'], ['2', 'keep-b']]);
+  assert.deepEqual(remaining[0].out.filter(Boolean), ['2']);
+  assert.deepEqual(remaining[0].in.filter(Boolean), ['2']);
+  assert.deepEqual(remaining[1].out.filter(Boolean), ['1']);
+  assert.deepEqual(remaining[1].in.filter(Boolean), ['1']);
+  assert.equal(original[0].propertyId, 'remove');
+});
+
+test('removing a middle table clears links to it while retaining links between other properties', () => {
+  const board = [
+    { id: '1', in: ['2', '3'], out: ['2', '3'] },
+    { id: '2', in: ['1'], out: ['1'] },
+    { id: '3', in: ['1'], out: ['1'] },
+  ];
+  const remaining = removeZanderTable(board, '2');
+  assert.deepEqual(remaining.map((item) => item.id), ['1', '2']);
+  assert.deepEqual(remaining[0].out.filter(Boolean), ['2']);
+  assert.deepEqual(remaining[0].in.filter(Boolean), ['2']);
+  assert.deepEqual(removeZanderTable([board[0]], '1'), []);
 });

@@ -453,25 +453,29 @@ export async function loadEventBoardProperties(eventId) {
   }));
 }
 
-export async function loadZanderBoard(eventId) {
-  const { data, error } = await supabase
-    .from('zander_boards')
-    .select('id, workflow_phase, board_data, match_data')
-    .eq('event_id', eventId)
-    .maybeSingle();
+const zanderBoardFields = 'id, board_name, version, workflow_phase, board_data, match_data';
+const toZanderBoard = (row) => ({
+  id: row.id,
+  name: row.board_name,
+  version: row.version,
+  phase: row.workflow_phase || 'adding',
+  board: Array.isArray(row.board_data) ? row.board_data : [],
+  matches: Array.isArray(row.match_data) ? row.match_data : [],
+});
+
+export async function loadZanderBoards(eventId) {
+  const { data, error } = await supabase.from('zander_boards')
+    .select(zanderBoardFields).eq('event_id', eventId)
+    .order('created_at').order('id');
+  if (error?.code === '42703') throw new Error('Run the multiple Zander boards SQL in Supabase first.');
   if (error) throw error;
-  return {
-    id: data?.id || null,
-    phase: data?.workflow_phase || 'adding',
-    board: Array.isArray(data?.board_data) ? data.board_data : [],
-    matches: Array.isArray(data?.match_data) ? data.match_data : [],
-  };
+  return data.map(toZanderBoard);
 }
 
-export async function saveZanderBoard(adminUserId, eventId, board, phase, matches) {
-  const { data, error } = await supabase.from('zander_boards').upsert({
-    event_id: eventId,
-    created_by: adminUserId,
+export async function saveZanderBoard(adminUserId, eventId, record) {
+  const { id, version, name, board, phase, matches } = record;
+  const values = {
+    board_name: name,
     status: phase === 'locked' ? 'locked' : 'draft',
     workflow_phase: phase,
     board_data: board,
@@ -479,9 +483,16 @@ export async function saveZanderBoard(adminUserId, eventId, board, phase, matche
     locked_at: phase === 'locked' ? new Date().toISOString() : null,
     locked_by: phase === 'locked' ? adminUserId : null,
     updated_at: new Date().toISOString(),
-  }, { onConflict: 'event_id' }).select('id, workflow_phase, board_data, match_data').single();
+  };
+  const table = supabase.from('zander_boards');
+  const query = id
+    ? table.update({ ...values, version: version + 1 }).eq('id', id).eq('event_id', eventId).eq('version', version)
+    : table.insert({ ...values, event_id: eventId, created_by: adminUserId });
+  const { data, error } = await query.select(zanderBoardFields).maybeSingle();
+  if (error?.code === '23505') throw new Error('A board with that name already exists for this event.');
   if (error) throw error;
-  return data;
+  if (!data) throw new Error('This board changed since you opened it. Reopen the event or board before saving.');
+  return toZanderBoard(data);
 }
 
 export async function createUser(values) {

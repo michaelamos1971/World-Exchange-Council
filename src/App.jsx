@@ -5,7 +5,7 @@ import BoardReportActions from './components/BoardReportActions';
 import EventPropertyRoster from './components/EventPropertyRoster';
 import PropertyEventRegistration from './components/PropertyEventRegistration';
 import AddUserDialog from './components/AddUserDialog';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   ArrowLeftRight,
@@ -53,8 +53,8 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { isProfileComplete, toEditableProfile } from './lib/profile';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, updateZanderRelationship } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoard, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from './lib/zander';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -151,7 +151,7 @@ function App() {
   const [properties, setProperties] = useState(isSupabaseConfigured ? [] : initialProperties);
   const [events, setEvents] = useState(isSupabaseConfigured ? [] : initialEvents);
   const [offers, setOffers] = useState(isSupabaseConfigured ? [] : startingOffers);
-  const [board, setBoard] = useState(startingBoard);
+  const demoZanderBoards = useRef(new Map());
   const [modal, setModal] = useState(null);
   const [toast, setToast] = useState('');
   const [session, setSession] = useState(isSupabaseConfigured ? undefined : { user: { id: 'demo', email: 'jordan@example.com' } });
@@ -217,7 +217,7 @@ function App() {
     'cash-paper': <CashAndPaper key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
     'have-want': <HaveWant key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
     'personal-property-services': <PersonalPropertyServices key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
-    zander: <ZanderBoard key={managementKey} board={board} setBoard={setBoard} properties={properties} events={managedEvents} managedEvent={managedEvent} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
+    zander: <ZanderBoard key={managementKey} demoBoards={demoZanderBoards} properties={properties} events={managedEvents} managedEvent={managedEvent} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
     admin: role === 'admin' ? <Admin events={events} managedEvent={managedEvent} onOpenEvent={(event) => setModal({ type: 'event-details', event })} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} currentUserId={session?.user?.id} /> : null,
   }[active];
 
@@ -1016,75 +1016,159 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
   </>;
 }
 
-function ZanderBoard({ board, setBoard, properties, events, role, live, adminUserId, notify, managedEvent }) {
+function nextZanderBoardName(boards) {
+  const taken = new Set(boards.map((item) => item.name.toLowerCase()));
+  let number = 1;
+  while (taken.has('zander board ' + number)) number += 1;
+  return 'Zander board ' + number;
+}
+
+function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, notify, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
-  const [boardProperties, setBoardProperties] = useState(live ? [] : properties);
+  const [boardProperties, setBoardProperties] = useState([]);
+  const [savedBoards, setSavedBoards] = useState([]);
+  const [boardId, setBoardId] = useState('');
+  const [boardName, setBoardName] = useState('');
+  const [board, setBoard] = useState(startingBoard);
   const [phase, setPhase] = useState('adding');
   const [matches, setMatches] = useState([]);
   const [loadedEventId, setLoadedEventId] = useState(null);
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const boardReady = !live || loadedEventId === selectedEventId;
-  const canEdit = boardReady && role === 'admin' && phase !== 'locked';
-  const canAdd = boardReady && role === 'admin' && phase === 'adding';
+
+  const isAdmin = role === 'admin';
+  const boardReady = Boolean(selectedEventId && loadedEventId === selectedEventId);
+  const savedBoard = savedBoards.find((item) => item.id === boardId);
+  const baseline = savedBoard?.board.length ? savedBoard.board : startingBoard;
+  const dirty = (boardName !== (savedBoard?.name || nextZanderBoardName(savedBoards))) ||
+    phase !== (savedBoard?.phase || 'adding') || JSON.stringify(board) !== JSON.stringify(baseline);
+  const canEdit = boardReady && isAdmin && !saving && phase !== 'locked';
+  const canAdd = canEdit && phase === 'adding';
   const selectableProperties = live ? boardProperties : properties;
+
+  function openBoard(record, boards) {
+    setBoardId(record?.id || '');
+    setBoardName(record?.name || nextZanderBoardName(boards));
+    setBoard(record?.board.length ? record.board : startingBoard);
+    setPhase(record?.phase || 'adding');
+    setMatches(record?.matches || []);
+  }
 
   useEffect(() => {
     if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
   }, [availableEvents, selectedEventId]);
 
   useEffect(() => {
+    setError('');
     if (!selectedEventId) {
-      setBoard(startingBoard);
-      setBoardProperties([]);
-      setMatches([]);
-      setPhase('adding');
+      setLoadedEventId(null);
       setLoading(false);
       return;
     }
     if (!live) {
-      setBoard(startingBoard);
-      setBoardProperties(properties);
-      setMatches([]);
-      setPhase('adding');
+      const boards = demoBoards.current.get(selectedEventId) || [];
+      setSavedBoards(boards);
+      openBoard(boards[0], boards);
+      setLoadedEventId(selectedEventId);
       setLoading(false);
       return;
     }
+
     let current = true;
     setLoading(true);
     setLoadedEventId(null);
-    setError('');
-    Promise.all([loadZanderBoard(selectedEventId), loadEventBoardProperties(selectedEventId)])
-      .then(([savedBoard, eventProperties]) => {
+    Promise.all([loadZanderBoards(selectedEventId), loadEventBoardProperties(selectedEventId)])
+      .then(([boards, eventProperties]) => {
         if (!current) return;
-        setLoadedEventId(selectedEventId);
-        setBoard(savedBoard.board.length ? savedBoard.board : startingBoard);
+        setSavedBoards(boards);
         setBoardProperties(eventProperties);
-        setPhase(savedBoard.phase);
-        setMatches(savedBoard.matches);
+        openBoard(boards[0], boards);
+        setLoadedEventId(selectedEventId);
       })
-      .catch((loadError) => { if (current) setError(loadError.message || 'Unable to load the Zander board for this event.'); })
+      .catch((failure) => { if (current) setError(failure.message || 'Unable to load the Zander boards for this event.'); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
-  }, [live, selectedEventId]);
+  }, [demoBoards, live, selectedEventId]);
+
+  const confirmDiscard = () => !boardReady || !dirty || window.confirm('Discard unsaved changes to this Zander board?');
+
+  function switchEvent(eventId) {
+    if (!saving && confirmDiscard()) setSelectedEventId(eventId);
+  }
+
+  function switchBoard(nextId) {
+    if (saving || nextId === boardId || !confirmDiscard()) return;
+    const next = savedBoards.find((item) => item.id === nextId);
+    if (next) {
+      setError('');
+      openBoard(next, savedBoards);
+    }
+  }
+
+  function startNewBoard() {
+    if (!isAdmin || !savedBoard || dirty || saving) return;
+    setError('');
+    openBoard(null, savedBoards);
+  }
 
   const persistBoard = async (nextBoard = board, nextPhase = phase, nextMatches = matches) => {
-    if (role !== 'admin' || !selectedEventId || saving || !boardReady) return false;
-    if (!live) return true;
+    if (!isAdmin || !selectedEventId || saving || !boardReady) return false;
+    const name = boardName.trim();
+    if (!name || name.length > 80) {
+      setError('Enter a board name of 1 to 80 characters.');
+      return false;
+    }
+    if (savedBoards.some((item) => item.id !== boardId && item.name.trim().toLowerCase() === name.toLowerCase())) {
+      setError('A board with that name already exists for this event.');
+      return false;
+    }
+
+    const propertyById = new Map([...properties, ...selectableProperties].map((property) => [property.id, property]));
+    const snapshot = nextBoard.map((entry) => {
+      if (!entry.propertyId) return entry;
+      const property = propertyById.get(entry.propertyId);
+      return { ...entry, propertyTitle: entry.propertyTitle || property?.title || '',
+        propertyCode: entry.propertyCode || property?.eventDisplayCode || '' };
+    });
+    const payload = { id: boardId || null, version: savedBoard?.version, name, board: snapshot, phase: nextPhase, matches: nextMatches };
     setSaving(true);
     setError('');
     try {
-      await saveZanderBoard(adminUserId, selectedEventId, nextBoard, nextPhase, nextMatches);
+      const saved = live ? await saveZanderBoard(adminUserId, selectedEventId, payload) : {
+        ...payload, id: boardId || crypto.randomUUID(), version: (savedBoard?.version || 0) + 1,
+      };
+      const boards = savedBoard ? savedBoards.map((item) => item.id === saved.id ? saved : item) : [...savedBoards, saved];
+      if (!live) demoBoards.current.set(selectedEventId, boards);
+      setSavedBoards(boards);
+      openBoard(saved, boards);
       return true;
-    } catch (saveError) {
-      setError(saveError.message || 'Unable to save this Zander board.');
+    } catch (failure) {
+      setError(failure.message || 'Unable to save this Zander board.');
       return false;
     } finally {
       setSaving(false);
     }
   };
+
+  function removeTable(entry) {
+    if (!canEdit || !window.confirm('Remove table ' + entry.id + ' and its relationships from this board?')) return;
+    setBoard((current) => {
+      const remaining = removeZanderTable(current, entry.id);
+      return remaining.length ? remaining : startingBoard;
+    });
+    setMatches([]);
+  }
+
+  function clearBoard() {
+    if (!isAdmin || saving || !boardReady ||
+        !window.confirm('Clear this board and start over? The saved version stays available until you save the cleared board.')) return;
+    setBoard(startingBoard);
+    setMatches([]);
+    setPhase('adding');
+    setError('');
+  }
 
   const updateFinance = (entryId, field, value) => {
     const cleaned = value.replace(/[^0-9.]/g, '');
@@ -1094,7 +1178,12 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   const selectProperty = (entryId, propertyId) => {
     setBoard((current) => {
       if (propertyId && !isZanderPropertyAvailable(current, entryId, propertyId)) return current;
-      return current.map((entry) => entry.id === entryId ? applyPropertyToZanderEntry(entry, propertyId, selectableProperties) : entry);
+      return current.map((entry) => {
+        if (entry.id !== entryId) return entry;
+        const property = selectableProperties.find((item) => item.id === propertyId);
+        return { ...applyPropertyToZanderEntry(entry, propertyId, selectableProperties),
+          propertyTitle: property?.title || '', propertyCode: property?.eventDisplayCode || '' };
+      });
     });
   };
 
@@ -1178,7 +1267,10 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
       columns: [['Table', .07], ['Property', .23], ['Value', .12], ['Debt', .12], ['Equity', .12], ['Boot', .12], ['In', .11], ['Out', .11]],
       rows: board.filter((entry) => entry.propertyId || entry.value || entry.debt || entry.boot).map((entry) => {
         const property = propertyById.get(entry.propertyId);
-        return [entry.id, property?.title || (entry.propertyId ? 'Property record' : ''),
+        const label = entry.propertyId
+          ? [entry.propertyCode || property?.eventDisplayCode, entry.propertyTitle || property?.title || 'Property record'].filter(Boolean).join(' · ')
+          : '';
+        return [entry.id, label,
           reportAmount(entry.value), reportAmount(entry.debt),
           entry.value || entry.debt ? reportAmount((Number(entry.value) || 0) - (Number(entry.debt) || 0)) : '',
           reportAmount(entry.boot), entry.in.filter(Boolean).join(', '), entry.out.filter(Boolean).join(', ')];
@@ -1196,15 +1288,27 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
     <PageHeading
       eyebrow="Exchange meeting worksheet"
       title="Zander board"
-      copy={role === 'admin' ? "Enter and save each meeting's property tables and table-number relationships." : 'Revisit the saved Zander board for meetings and events you attended.'}
+      copy={isAdmin ? "Save separate property boards and reports for each meeting or event." : "Revisit saved Zander boards for meetings and events you attended."}
       action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!boardReady || !selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!boardReady || !selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
     />
-    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
-    {role === 'admin' && selectedEventId && <BoardReportActions key={selectedEventId} title="Zander board"
+    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={switchEvent} loading={loading || saving} />
+    {boardReady && <section className="zander-board-manager" aria-label="Saved Zander boards">
+      <label>Saved board<select value={boardId} onChange={(event) => switchBoard(event.target.value)} disabled={saving || !savedBoards.length}>
+        {!boardId && <option value="">{isAdmin ? 'New unsaved board' : 'No saved boards'}</option>}
+        {savedBoards.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+      </select></label>
+      {isAdmin && <>
+        <label>Board name<input value={boardName} maxLength={80} disabled={saving} onChange={(event) => setBoardName(event.target.value)} /></label>
+        <button className="button secondary" type="button" disabled={!savedBoard || dirty || saving} onClick={startNewBoard}>New board</button>
+        <button className="button secondary zander-remove" type="button" disabled={saving} onClick={clearBoard}>Clear board</button>
+        {(!savedBoard || dirty) && <small>Save this board before starting another or preparing a report.</small>}
+      </>}
+    </section>}
+    {isAdmin && boardReady && savedBoard && <BoardReportActions key={savedBoard.id} title={savedBoard.name}
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
-      disabled={loading || saving || (live && loadedEventId !== selectedEventId)} makeTables={makeZanderReport} />}
+      disabled={dirty || saving} makeTables={makeZanderReport} />}
     {error && <div className="error-banner"><strong>Zander board needs attention.</strong><span>{error}</span></div>}
-    {boardReady ? <>
+    {boardReady && (isAdmin || savedBoard) ? <>
     <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
       <span><span className="pulse" />{phase === 'adding' ? 'Adding property tables' : phase === 'review' ? 'Property entry closed · administrator review' : 'Zander closed and protected'}</span>
       <div><b>{board.length}</b> {board.length === 1 ? 'property' : 'properties'} <i /> <b>Maximum 4</b> properties per match</div>
@@ -1221,6 +1325,8 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
                 <span className="zander-table-number" aria-label={`Table number ${entry.id}`}>{entry.id}</span>
                 <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !selectableProperties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
                   <option value="">{selectableProperties.length ? 'Select event property' : 'No properties registered for this event'}</option>
+                  {entry.propertyId && !selectableProperties.some((property) => property.id === entry.propertyId) &&
+                    <option value={entry.propertyId}>{[entry.propertyCode, entry.propertyTitle || 'Saved property'].filter(Boolean).join(' · ')}</option>}
                   {selectableProperties.map((property) => {
                     const available = isZanderPropertyAvailable(board, entry.id, property.id);
                     return <option key={property.id} value={property.id} disabled={!available}>{property.eventDisplayCode ? property.eventDisplayCode + ' · ' : ''}{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
@@ -1229,6 +1335,9 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
               </div>
               <strong>OUT</strong>
             </div>
+            {canEdit && (board.length > 1 || entry.propertyId || entry.value || entry.debt || entry.boot) &&
+              <div className="zander-table-actions"><button className="button secondary zander-remove" type="button"
+                aria-label={'Remove property table ' + entry.id} onClick={() => removeTable(entry)}>Remove property</button></div>}
             <div className="zander-table-body">
               {Array.from({ length: rowCount }, (_, index) => {
                 const financeFields = [
@@ -1263,7 +1372,7 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
         </section>)}
       </div>}
     </section>
-    </> : loading ? <p role="status">Loading the Zander board…</p> : null}
+    </> : loading ? <p role="status">Loading Zander boards…</p> : boardReady && !isAdmin ? <p>No Zander boards have been saved for this event.</p> : null}
   </>;
 }
 
