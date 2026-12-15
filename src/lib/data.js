@@ -221,19 +221,22 @@ export async function loadPropertyExchangeOffers() {
 }
 
 export async function updateExchangeOffer(offer, offered, requested, recipientId, notes) {
-  const { error } = await supabase.rpc('edit_exchange_offer', {
+  const terms = {
     p_offer_id: offer.id,
     p_revision: offer.revision,
-    p_event_offer: Boolean(offer.eventId),
     p_offered_kind: offered.kind || 'property',
     p_offered_id: offered.id,
     p_requested_kind: requested.kind || 'property',
     p_requested_id: requested.id,
-    p_recipient_id: recipientId || null,
     p_ours_notes: notes.get('oursNotes'),
     p_theirs_notes: notes.get('theirsNotes'),
-  });
-  if (error?.code === 'PGRST202') throw new Error('Run the exchange offer management SQL (0034) in Supabase first.');
+  };
+  const { error } = offer.eventId
+    ? await supabase.rpc('edit_worksheet_exchange_offer', terms)
+    : await supabase.rpc('edit_exchange_offer', { ...terms, p_event_offer: false, p_recipient_id: recipientId || null });
+  if (error?.code === 'PGRST202') throw new Error(offer.eventId
+    ? 'Run the worksheet exchange offers SQL (0035) in Supabase first.'
+    : 'Run the exchange offer management SQL (0034) in Supabase first.');
   if (error) throw error;
 }
 
@@ -514,7 +517,12 @@ export async function loadHaveWantEntries(eventId) {
   return data.map(toHaveWantEntry);
 }
 
-export async function loadEventOfferProperties(eventId) {
+export async function loadEventOfferProperties(eventId, role, userId) {
+  if (role === 'member') {
+    const properties = await loadEventBoardProperties(eventId);
+    // The event roster returns an owner name to a member only for their own properties.
+    return properties.map((property) => ({ ...property, ownerId: property.ownerName ? userId : undefined }));
+  }
   const rows = await loadAllRows(() => supabase.from('event_properties')
     .select('id, display_code, property:properties!event_properties_property_id_fkey!inner(id, owner_id, title, market_value, debt, owner:profiles!properties_owner_id_fkey(full_name))')
     .eq('event_id', eventId)
@@ -560,18 +568,22 @@ export async function updateHaveWantEntry(entryId, values) {
 }
 
 export async function loadEventBoardProperties(eventId) {
-  const { data, error } = await supabase.rpc('get_zander_event_properties', { p_event_id: eventId });
-  if (error?.code === 'PGRST202') throw new Error('Run the current Zander property details SQL in Supabase first.');
-  if (error) throw error;
-  return data.map((row) => ({
-    id: row.property_id,
-    eventPropertyId: row.event_property_id,
-    eventDisplayCode: row.display_code,
-    title: row.title,
-    value: row.market_value,
-    debt: row.debt,
-    ownerName: row.owner_name || '',
-  }));
+  try {
+    const rows = await loadAllRows(() => supabase.rpc('get_zander_event_properties', { p_event_id: eventId })
+      .order('display_code').order('event_property_id'));
+    return rows.map((row) => ({
+      id: row.property_id,
+      eventPropertyId: row.event_property_id,
+      eventDisplayCode: row.display_code,
+      title: row.title,
+      value: row.market_value,
+      debt: row.debt,
+      ownerName: row.owner_name || '',
+    }));
+  } catch (error) {
+    if (error?.code === 'PGRST202') throw new Error('Run the current Zander property details SQL in Supabase first.');
+    throw error;
+  }
 }
 
 const zanderBoardFields = 'id, board_name, version, workflow_phase, board_data, match_data';

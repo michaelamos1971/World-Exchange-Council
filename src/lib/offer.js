@@ -22,3 +22,11 @@ export function getOfferableProperties(properties, userId, live) {
 export function canManageOffer(offer, accountId, role) {
   return Boolean(accountId && (role === 'admin' || offer.creatorId === accountId));
 }
+
+export function eventOfferGroupsForSide(groups, userId, role, offered) {
+  if (role === 'admin') return groups;
+  return groups.map((group) => ({
+    ...group,
+    assets: group.assets.filter((asset) => (asset.ownerId === userId) === offered),
+  }));
+}
