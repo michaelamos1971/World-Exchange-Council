@@ -285,3 +285,6 @@ main { grid-column: 2; min-width: 0; }
 .admin-event-register label { display: grid; gap: 5px; flex: 1 1 230px; min-width: 0; }
 .admin-event-register select { min-height: 38px; width: 100%; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: white; color: var(--ink); }
 .admin-event-register p { flex-basis: 100%; margin: 2px 0 0; font-size: 12px; }
+
+.event-number-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.event-number-form input { width: 90px; min-height: 34px; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; }

@@ -1223,7 +1223,7 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
                   <option value="">{selectableProperties.length ? 'Select event property' : 'No properties registered for this event'}</option>
                   {selectableProperties.map((property) => {
                     const available = isZanderPropertyAvailable(board, entry.id, property.id);
-                    return <option key={property.id} value={property.id} disabled={!available}>{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
+                    return <option key={property.id} value={property.id} disabled={!available}>{property.eventDisplayCode ? property.eventDisplayCode + ' · ' : ''}{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
                   })}
                 </select>
               </div>
@@ -1274,7 +1274,7 @@ function Admin({ events, setEvents, live, notify, currentUserId, managedEvent, o
     e1: registrations.map((item, index) => ({
       ...item, userId: index === 0 ? 'demo' : 'demo-' + item.number,
       statusKey: item.attendance ? 'attended' : 'registered',
-      status: item.attendance ? 'Attended' : 'Registered', payment: '$45.00',
+      status: item.attendance ? 'Attended' : 'Registered', payment: '$45.00', propertyCodes: item.properties.split(', '),
     })),
   }));
   const councilEvents = manageableEvents(events);
@@ -1298,13 +1298,20 @@ function Admin({ events, setEvents, live, notify, currentUserId, managedEvent, o
     }));
   }
 
+  function onNumberSaved(id, row, roster) {
+    if (!live) setDemoRosters((current) => ({ ...current, [id]: roster }));
+    if (row.userId === currentUserId) {
+      setEvents((current) => current.map((event) => event.id === id ? { ...event, participantNumber: row.number } : event));
+    }
+  }
+
   return <>
     <PageHeading eyebrow="Council operations" title="Administration" copy="Manage event registrations and council user accounts." />
     <div className="admin-tabs"><button className={section === 'events' ? 'active' : ''} onClick={() => setSection('events')}><CalendarDays size={16} /> Event operations</button><button className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}><Users size={16} /> User maintenance</button></div>
     {section === 'events' ? <>
       {!managedEvent && <EventBoardSelector events={councilEvents} role="admin" selectedEventId={event?.id || ''} onChange={setEventId} />}
       {event ? <ManagedEventRoster key={event.id} event={event} live={live} onOpenEvent={onOpenEvent}
-        demoRoster={demoRosters[event.id] || []} demoMembers={demoMembers} onRegistered={onRegistered} notify={notify} />
+        demoRoster={demoRosters[event.id] || []} demoMembers={demoMembers} onRegistered={onRegistered} onNumberSaved={onNumberSaved} notify={notify} />
         : <p>No council meetings or events are available.</p>}
     </> : <UserMaintenance live={live} notify={notify} currentUserId={live ? currentUserId : 'demo-0'} />}
   </>;

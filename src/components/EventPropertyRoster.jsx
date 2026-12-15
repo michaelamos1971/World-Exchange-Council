@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { loadEventPropertyIds, registerPropertyForEvent, removeEventProperties } from '../lib/data';
+import { loadEventPropertyRoster, registerPropertyForEvent, removeEventProperties } from '../lib/data';
 
 export default function EventPropertyRoster({ event, properties, live, onChange, notify }) {
   const [registeredIds, setRegisteredIds] = useState(live ? [] : () => [
     ...new Set([...(event.selectedPropertyIds || []), ...(event.demoRegisteredPropertyIds || [])]),
   ]);
+  const [codes, setCodes] = useState({});
   const [propertyId, setPropertyId] = useState('');
   const [loading, setLoading] = useState(live);
   const [busy, setBusy] = useState(false);
@@ -14,12 +15,17 @@ export default function EventPropertyRoster({ event, properties, live, onChange,
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
-    loadEventPropertyIds(event.id)
-      .then((ids) => { if (!cancelled) setRegisteredIds(ids); })
+    loadEventPropertyRoster(event.id)
+      .then((rows) => {
+        if (cancelled) return;
+        setRegisteredIds(rows.map((row) => row.property_id));
+        setCodes(Object.fromEntries(rows.map((row) => [row.property_id, row.display_code])));
+        setLoadError('');
+      })
       .catch((failure) => { if (!cancelled) setLoadError(failure.message || 'Unable to load registered properties.'); })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [event.id, live]);
+  }, [event, live]);
 
   const registered = new Set(registeredIds);
   const byId = new Map(properties.map((property) => [property.id, property]));
@@ -88,7 +94,7 @@ export default function EventPropertyRoster({ event, properties, live, onChange,
         {registeredIds.map((id) => {
           const property = byId.get(id);
           return <li key={id}>
-            <div><strong>{property?.title || 'Property record'}</strong>{property?.ownerName && <small>{property.ownerName}</small>}</div>
+            <div><strong>{codes[id] ? codes[id] + ' · ' : ''}{property?.title || 'Property record'}</strong>{property?.ownerName && <small>{property.ownerName}</small>}</div>
             <button type="button" className="button secondary event-property-remove" disabled={locked} onClick={() => remove(id)} aria-label={'Remove ' + (property?.title || 'property')}>Remove</button>
           </li>;
         })}

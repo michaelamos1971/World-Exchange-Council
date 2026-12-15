@@ -527,20 +527,24 @@ export async function registerPropertyForEvent(propertyId, eventId) {
   if (error) throw error;
 }
 
-export async function loadEventPropertyIds(eventId) {
-  const ids = [];
+export async function loadEventPropertyRoster(eventId) {
+  const rows = [];
   for (let offset = 0; ; offset += 500) {
     const { data, error } = await supabase.from('event_properties')
-      .select('property_id')
+      .select('property_id, display_code')
       .eq('event_id', eventId)
       .is('removed_at', null)
       .order('property_id', { ascending: true })
       .range(offset, offset + 499);
     if (error?.code === '42703') throw new Error('Run the admin event properties SQL in Supabase first.');
     if (error) throw error;
-    ids.push(...data.map((row) => row.property_id));
-    if (data.length < 500) return ids;
+    rows.push(...data);
+    if (data.length < 500) return rows;
   }
+}
+
+export async function loadEventPropertyIds(eventId) {
+  return (await loadEventPropertyRoster(eventId)).map((row) => row.property_id);
 }
 
 export async function removeEventProperties(eventId, propertyId) {
@@ -613,6 +617,7 @@ const toEventOperationsRow = (row) => ({
   userId: row.user_id,
   number: row.participant_number,
   name: row.profile?.full_name || 'Council member',
+  propertyCodes: [...(row.properties || [])].sort((a, b) => a.property_sequence - b.property_sequence).map((item) => item.display_code),
   statusKey: row.status,
   status: ({ pending_payment: 'Pending payment', registered: 'Registered', attended: 'Attended', cancelled: 'Cancelled', no_show: 'No show' })[row.status] || row.status,
   payment: rosterCurrency.format(Number(row.amount_paid || 0)),
@@ -620,7 +625,7 @@ const toEventOperationsRow = (row) => ({
 
 export async function loadEventOperationsRoster(eventId) {
   const { data, error } = await supabase.from('event_registrations')
-    .select('id, user_id, participant_number, status, amount_paid, profile:profiles!event_registrations_user_id_fkey(full_name)')
+    .select('id, user_id, participant_number, status, amount_paid, profile:profiles!event_registrations_user_id_fkey(full_name), properties:event_properties!event_properties_registration_id_fkey(display_code, property_sequence)')
     .eq('event_id', eventId)
     .order('participant_number');
   if (error) throw error;
@@ -632,4 +637,15 @@ export async function adminRegisterEventMember(eventId, userId) {
   if (error?.code === 'PGRST202') throw new Error('Run the admin event registration SQL in Supabase first.');
   if (error) throw error;
   return { ...data, registration: toEventOperationsRow(data.registration) };
+}
+
+export async function setEventMemberNumber(eventId, registrationId, number) {
+  const { data, error } = await supabase.rpc('admin_set_event_member_number', {
+    p_event_id: eventId,
+    p_registration_id: registrationId,
+    p_number: number,
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the event property numbers SQL in Supabase first.');
+  if (error) throw error;
+  return data || [];
 }
