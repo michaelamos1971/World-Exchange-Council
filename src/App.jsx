@@ -1874,7 +1874,7 @@ function Modal({ type, editingOffer, worksheetOffer, selectedEvent, selectedProp
   const [eventStartsAt, setEventStartsAt] = useState('');
   const [eventRegistrationOpen, setEventRegistrationOpen] = useState(type === 'register');
   const [selectedRegistrationPropertyIds, setSelectedRegistrationPropertyIds] = useState(selectedEvent?.selectedPropertyIds || []);
-  const isResidential = propertyType === 'Mobile Home' || propertyType === 'Residential' || propertyType.startsWith('Residential ·');
+  const isResidential = propertyType === 'Mobile Home' || propertyType === 'Residential' || propertyType === 'Residential Duplex' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
   const legacyRecipients = councilOfferMembers.filter((member) => member.id !== editingOffer?.creatorId);
   if (editingOffer?.recipientId && !legacyRecipients.some((member) => member.id === editingOffer.recipientId)) {
