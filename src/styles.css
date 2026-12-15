@@ -297,3 +297,5 @@ main { grid-column: 2; min-width: 0; }
 .zander-table-actions { display: flex; justify-content: flex-end; padding: 5px 8px; }
 .zander-table-actions .button { min-height: 28px; font-size: 10px; padding: 0 8px; }
 .button.secondary.zander-remove { color: #932f2a; border-color: #d2a29c; }
+
+.zander-boot-note { margin: 0; padding: 7px 9px; background: var(--paper); color: var(--teal); font-size: 11px; }

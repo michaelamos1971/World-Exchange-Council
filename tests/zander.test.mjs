@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyPropertyToZanderEntry, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from '../src/lib/zander.js';
+import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from '../src/lib/zander.js';
 
 test('selecting a registered property assigns it and populates Value and Debt', () => {
   const entry = { id: '1', propertyId: '', value: '', debt: '', boot: '5000' };
@@ -107,4 +107,38 @@ test('removing a middle table clears links to it while retaining links between o
   assert.deepEqual(remaining[0].out.filter(Boolean), ['2']);
   assert.deepEqual(remaining[0].in.filter(Boolean), ['2']);
   assert.deepEqual(removeZanderTable([board[0]], '1'), []);
+});
+
+const bootTable = (id, value, debt, options = {}) => ({
+  id, propertyId: 'p' + id, value, debt, in: [], out: [], ...options,
+});
+
+test('Boot uses the first matching Out table and assigns the difference to the lower-equity property', () => {
+  const source = bootTable('3', '300000.12', '250000.02', { out: ['99', '2', '1', '4'] });
+  const board = [
+    bootTable('1', '120000.30', '20000.10', { in: ['3'], out: ['3'] }),
+    bootTable('2', '200000', '0', { in: [] }),
+    source,
+    bootTable('4', '55000', '0', { in: ['3'] }),
+  ];
+  source.in.push('1');
+  const result = calculateZanderBoots(board);
+  assert.deepEqual(result.get('3'), {
+    amount: 50000.10, targetTableId: '1', payerTableId: '3', receiverTableId: '1',
+  });
+  assert.deepEqual(result.get('1'), {
+    amount: 50000.10, targetTableId: '3', payerTableId: '3', receiverTableId: '1',
+  });
+});
+
+test('Boot updates with equity changes, distinguishes a known zero, and stays blank without a match or complete values', () => {
+  const source = bootTable('2', '75', '0', { out: ['1', '3'] });
+  const target = bootTable('1', '100', '25', { in: ['2'] });
+  const later = bootTable('3', '120', '0', { in: ['2'] });
+  assert.equal(calculateZanderBoots([target, source, later]).get('2').amount, 0);
+  assert.equal(calculateZanderBoots([{ ...target, debt: '' }, source, later]).has('2'), false);
+  assert.deepEqual(calculateZanderBoots([{ ...target, debt: '50' }, source, later]).get('2'), {
+    amount: 25, targetTableId: '1', payerTableId: '1', receiverTableId: '2',
+  });
+  assert.equal(calculateZanderBoots([target, { ...source, propertyId: '' }, later]).has('2'), false);
 });

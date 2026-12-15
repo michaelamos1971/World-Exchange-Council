@@ -76,3 +76,50 @@ export function removeZanderTable(board, tableId) {
     };
   });
 }
+
+function financeCents(value) {
+  if (value == null) return null;
+  const match = /^(\d*)(?:\.(\d{0,2}))?$/.exec(String(value).trim());
+  if (!match || (!match[1] && !match[2])) return null;
+  const cents = Number(match[1]) * 100 + Number((match[2] || '').padEnd(2, '0'));
+  return Number.isSafeInteger(cents) ? cents : null;
+}
+
+function equityCents(entry) {
+  const value = financeCents(entry.value);
+  const debt = financeCents(entry.debt);
+  return value === null || debt === null ? null : value - debt;
+}
+
+export function zanderTableEquity(entry) {
+  const equity = equityCents(entry);
+  return equity === null ? null : equity / 100;
+}
+
+export function calculateZanderBoots(board) {
+  const tables = new Map(board.map((entry) => [String(entry.id), entry]));
+  const equityById = new Map(board.map((entry) => [entry.id, equityCents(entry)]));
+  const results = new Map();
+
+  for (const source of board) {
+    if (!source.propertyId) continue;
+    const sourceId = String(source.id);
+    const target = (source.out || []).map((id) => tables.get(String(id).trim()))
+      .find((entry) => entry?.propertyId && String(entry.id) !== sourceId &&
+        (entry.in || []).some((id) => String(id).trim() === sourceId));
+    if (!target) continue;
+
+    const sourceEquity = equityById.get(source.id);
+    const targetEquity = equityById.get(target.id);
+    if (sourceEquity === null || targetEquity === null) continue;
+    const difference = sourceEquity - targetEquity;
+    if (!Number.isSafeInteger(difference)) continue;
+    results.set(source.id, {
+      amount: Math.abs(difference) / 100,
+      targetTableId: target.id,
+      payerTableId: difference === 0 ? null : difference < 0 ? source.id : target.id,
+      receiverTableId: difference === 0 ? null : difference < 0 ? target.id : source.id,
+    });
+  }
+  return results;
+}
