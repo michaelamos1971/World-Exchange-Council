@@ -17,8 +17,8 @@ export function boardPdfFilename(title, event) {
   return (slug || 'council-event-report') + '.pdf';
 }
 
-export function createBoardPdf({ title, event, tables }) {
-  const pdf = new jsPDF({ orientation: 'landscape', unit: 'pt', format: 'letter', compress: true });
+export function createBoardPdf({ title, event, tables, orientation = 'landscape' }) {
+  const pdf = new jsPDF({ orientation, unit: 'pt', format: 'letter', compress: true });
   pdf.setProperties({ title: title + ' - ' + event.title, author: 'World Exchange Council' });
   const width = pdf.internal.pageSize.getWidth();
   const height = pdf.internal.pageSize.getHeight();
@@ -42,7 +42,7 @@ export function createBoardPdf({ title, event, tables }) {
   }
 
   header();
-  for (const { heading, columns, rows } of tables) {
+  for (const { heading, columns, rows, newPage } of tables) {
     let columnLeft = margin;
     const layout = columns.map(([label, fraction]) => {
       const column = { label, x: columnLeft, width: fraction * bodyWidth };
@@ -62,7 +62,7 @@ export function createBoardPdf({ title, event, tables }) {
       y += 23;
     }
 
-    if (y + 75 > height - footer) pageBreak();
+    if (newPage || y + 75 > height - footer) pageBreak();
     tableHeader();
     if (!rows.length) {
       pdf.setFont('helvetica', 'normal').setFontSize(10).setTextColor(ink);

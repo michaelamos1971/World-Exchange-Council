@@ -445,6 +445,9 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
   const [query, setQuery] = useState('');
   const [eventId, setEventId] = useState('');
   const [eventResults, setEventResults] = useState(null);
+  const [pdfSelection, setPdfSelection] = useState(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfError, setPdfError] = useState('');
   const councilEvents = events.filter((event) => !event.isExternal);
   const selectedEvent = managedEvent || councilEvents.find((event) => event.id === eventId);
   const selectedEventId = selectedEvent?.id;
@@ -476,6 +479,38 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
   const propertyStates = [...new Set(filterableProperties.map(getPropertyState).filter(Boolean))].sort();
   const activeFilterCount = Object.values(filters).filter((value) => value !== '').length;
   const shown = filterProperties(filterableProperties, query, filters);
+  const selectedIds = pdfSelection?.eventId === (selectedEventId || '') ? pdfSelection.ids : new Set();
+  const selectedProperties = filterableProperties.filter((property) => selectedIds.has(property.id));
+
+  function selectForPdf(ids, checked) {
+    setPdfError('');
+    setPdfSelection((current) => {
+      const scope = selectedEventId || '';
+      const next = new Set(current?.eventId === scope ? current.ids : []);
+      ids.forEach((id) => { if (checked) next.add(id); else next.delete(id); });
+      return { eventId: scope, ids: next };
+    });
+  }
+
+  async function downloadSelectedProperties() {
+    if (pdfBusy || !selectedProperties.length) return;
+    setPdfError('');
+    setPdfBusy(true);
+    try {
+      const { createPropertiesPdf } = await import('./lib/propertiesPdf');
+      const records = selectedProperties.map((property) => ({
+        ...property,
+        ownerName: selectedEventId ? eventName(participants, property.ownerId, property.ownerName) : property.ownerName,
+      }));
+      const { pdf, filename } = createPropertiesPdf(records, selectedEvent);
+      pdf.save(filename);
+    } catch (failure) {
+      setPdfError(failure.message || 'Unable to create the property PDF.');
+    } finally {
+      setPdfBusy(false);
+    }
+  }
+
   const updateFilter = (name, value) => setFilters((current) => ({ ...current, [name]: value }));
   const resetFilters = () => setFilters({ ...EMPTY_PROPERTY_FILTERS });
   return <>
@@ -504,9 +539,19 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
     </section>}
     {eventLoading && <div className="property-empty" role="status">Loading properties for {selectedEvent.title}…</div>}
     {eventError && <div className="error-banner" role="alert"><strong>Could not load event properties.</strong><span>{eventError}</span></div>}
+    {!eventLoading && !eventError && filterableProperties.length > 0 && <div className="property-pdf-actions">
+      <span role="status">{selectedProperties.length} selected for PDF</span>
+      <button className="button secondary" type="button" disabled={pdfBusy || !shown.some((property) => !selectedIds.has(property.id))}
+        onClick={() => selectForPdf(shown.map((property) => property.id), true)}>Select all shown</button>
+      <button className="button secondary" type="button" disabled={pdfBusy || !selectedProperties.length}
+        onClick={() => { setPdfSelection(null); setPdfError(''); }}>Clear selection</button>
+      <button className="button primary" type="button" disabled={pdfBusy || !selectedProperties.length}
+        onClick={downloadSelectedProperties}><FileText size={16} /> {pdfBusy ? 'Creating PDF…' : 'Download selected PDF'}</button>
+    </div>}
+    {pdfError && <div className="error-banner" role="alert"><strong>Could not create the PDF.</strong><span>{pdfError}</span></div>}
     <div className="property-grid">{shown.map((property) => <article className="property-card" key={property.id}>
       <div className="property-banner"><div className="building-shape"><Building2 /></div><span className={`status ${property.status === 'Available' ? 'success' : ''}`}>{property.status}</span></div>
-      <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p>{selectedEventId && property.ownerName && <p className="property-event-owner">Owner · {eventName(participants, property.ownerId, property.ownerName)}</p>}{property.websiteUrl && <a className="property-website" href={property.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={14} /></a>}<div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta">{property.squareFeet ? <span>{Number(property.squareFeet).toLocaleString('en-US', { maximumFractionDigits: 0 })} sq ft</span> : null}{property.acreage ? <span>{Number(property.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 })} acres</span> : null}{!property.squareFeet && !property.acreage ? <span>{property.size}</span> : null}{property.rent ? <span>{money(property.rent)} / {property.rentPeriod === 'annual' ? 'year' : 'month'}</span> : null}{property.bedrooms ? <span>{property.bedrooms} bedrooms</span> : null}{property.bathrooms ? <span>{property.bathrooms} bathrooms</span> : null}{property.loadingBayDoors ? <span>{property.loadingBayDoors} loading docks</span> : null}{property.rollUpDoors ? <span>{property.rollUpDoors} roll-up doors</span> : null}{property.tenantCount ? <span>{property.tenantCount} tenants</span> : null}<span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><div className="card-actions"><button className="button secondary" onClick={() => setModal({ type: 'property', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>Edit Details</button><button className="text-button" onClick={() => setModal({ type: 'property-view', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>View Property <ArrowRight size={15} /></button></div></div>
+      <div className="property-body"><p className="eyebrow">{property.type}</p><h2>{property.title}</h2><p className="location"><MapPin size={15} />{property.address}</p>{selectedEventId && property.ownerName && <p className="property-event-owner">Owner · {eventName(participants, property.ownerId, property.ownerName)}</p>}{property.websiteUrl && <a className="property-website" href={property.websiteUrl} target="_blank" rel="noreferrer">Visit property website <ArrowRight size={14} /></a>}<div className="finance-grid"><div><small>Market value</small><strong>{money(property.value)}</strong></div><div><small>Debt</small><strong>{money(property.debt)}</strong></div><div className="equity"><small>Calculated equity</small><strong>{money(property.value - property.debt)}</strong></div></div><div className="property-meta">{property.squareFeet ? <span>{Number(property.squareFeet).toLocaleString('en-US', { maximumFractionDigits: 0 })} sq ft</span> : null}{property.acreage ? <span>{Number(property.acreage).toLocaleString('en-US', { maximumFractionDigits: 2 })} acres</span> : null}{!property.squareFeet && !property.acreage ? <span>{property.size}</span> : null}{property.rent ? <span>{money(property.rent)} / {property.rentPeriod === 'annual' ? 'year' : 'month'}</span> : null}{property.bedrooms ? <span>{property.bedrooms} bedrooms</span> : null}{property.bathrooms ? <span>{property.bathrooms} bathrooms</span> : null}{property.loadingBayDoors ? <span>{property.loadingBayDoors} loading docks</span> : null}{property.rollUpDoors ? <span>{property.rollUpDoors} roll-up doors</span> : null}{property.tenantCount ? <span>{property.tenantCount} tenants</span> : null}<span>NOI {money(property.noi)}</span><span>Zoning {property.zoning}</span></div><label className="property-pdf-select"><input type="checkbox" aria-label={'Include ' + property.title + ' in PDF'} checked={selectedIds.has(property.id)} disabled={pdfBusy} onChange={(event) => selectForPdf([property.id], event.target.checked)} /> Include in PDF</label><div className="card-actions"><button className="button secondary" onClick={() => setModal({ type: 'property', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>Edit Details</button><button className="text-button" onClick={() => setModal({ type: 'property-view', property, ownerEventNumber: participants.get(property.ownerId)?.number })}>View Property <ArrowRight size={15} /></button></div></div>
     </article>)}</div>
     {!eventLoading && !eventError && !shown.length && <div className="property-empty"><Search size={28} /><h2>No properties found</h2><p>{selectedEvent && !eventProperties.length ? 'No properties visible to you are registered for this event.' : 'Try changing your search or clearing one or more filters.'}</p><button className="button secondary" onClick={() => { setQuery(''); setEventId(''); setEventResults(null); resetFilters(); }}>Clear search and filters</button></div>}
   </>;
