@@ -306,3 +306,4 @@ main { grid-column: 2; min-width: 0; }
 .property-pdf-actions > span { color: var(--muted); font-size: 12px; font-weight: 700; margin-right: 4px; }
 .property-pdf-select { display: flex; align-items: center; gap: 8px; color: var(--ink); padding: 8px 0 2px; font-size: 12px; cursor: pointer; }
 .property-pdf-select input { accent-color: var(--teal); width: 16px; height: 16px; }
+.offer-footer > div { flex-wrap: wrap; }

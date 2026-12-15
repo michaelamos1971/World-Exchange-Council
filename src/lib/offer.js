@@ -18,3 +18,7 @@ export function getOfferableProperties(properties, userId, live) {
   if (!live) return properties;
   return properties.filter((property) => property.ownerId === userId);
 }
+
+export function canManageOffer(offer, accountId, role) {
+  return Boolean(accountId && (role === 'admin' || offer.creatorId === accountId));
+}

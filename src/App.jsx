@@ -50,13 +50,13 @@ import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/r
 import { getRegisteredUpcomingEvents } from './lib/registration';
 import { emptyPersonalPropertyServiceDraft, isPersonalPropertyServiceDraftComplete } from './lib/personalPropertyServices';
 import { findCycles } from './lib/matching';
-import { calculateOfferComparison, getOfferableProperties } from './lib/offer';
+import { calculateOfferComparison, canManageOffer, getOfferableProperties } from './lib/offer';
 import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { isProfileComplete, toEditableProfile } from './lib/profile';
 import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, refreshZanderPropertyDetails, removeZanderSelfReference, removeZanderTable, updateZanderRelationship, zanderTableEquity } from './lib/zander';
-import { acceptEventAssetOffer, cancelRegistration, createCashPaperEntry, createEvent, createEventAssetOffer, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventAssetOffers, loadEventBoardProperties, loadEventOfferProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { acceptExchangeOffer, cancelRegistration, createCashPaperEntry, createEvent, createEventAssetOffer, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventAssetOffers, loadEventBoardProperties, loadEventOfferProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadPropertyExchangeOffers, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, toPropertyExchangeOffer, updateCashPaperEntry, updateExchangeOffer, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -220,7 +220,7 @@ function App() {
     dashboard: <Dashboard managedEvent={managedEvent} events={events} properties={properties} offers={offers} onNavigate={selectPage} onOpenEvent={(event) => setModal({ type: 'event-details', event })} profileName={profileName} />,
     events: <Events key={managementKey} events={managedEvents} managedEvent={managedEvent} role={role} setModal={setModal} />,
     properties: <Properties properties={properties} events={events} managedEvent={managedEvent} setModal={setModal} live={isSupabaseConfigured} role={role} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
-    offers: <Offers key={accountId + ':' + managementKey} offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} eventId={managedEvent?.id} accountId={accountId} live={isSupabaseConfigured} />,
+    offers: <Offers key={accountId + ':' + managementKey} offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} eventId={managedEvent?.id} events={events} accountId={accountId} role={role} live={isSupabaseConfigured} />,
     'cash-paper': <CashAndPaper key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
     'have-want': <HaveWant key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
     'personal-property-services': <PersonalPropertyServices key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
@@ -296,7 +296,7 @@ function App() {
             }} />
         : typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
-        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} managedEvent={managedEvent} profileName={profileName} ownerEventNumber={typeof modal === "object" ? modal.ownerEventNumber : undefined} />)}
+        : <Modal editingOffer={typeof modal === 'object' ? modal.offer : undefined} type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} managedEvent={managedEvent} profileName={profileName} ownerEventNumber={typeof modal === "object" ? modal.ownerEventNumber : undefined} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -561,20 +561,24 @@ function FilterRange({ label, minName, maxName, filters, updateFilter }) {
   return <fieldset className="filter-range"><legend>{label}</legend><label><span>Minimum</span><div><b>$</b><input type="number" min="0" step="1000" inputMode="numeric" value={filters[minName]} onChange={(event) => updateFilter(minName, event.target.value)} placeholder="No minimum" /></div></label><label><span>Maximum</span><div><b>$</b><input type="number" min="0" step="1000" inputMode="numeric" value={filters[maxName]} onChange={(event) => updateFilter(maxName, event.target.value)} placeholder="No maximum" /></div></label></fieldset>;
 }
 
-function Offers({ offers, setOffers, setModal, notify, eventId, accountId, live }) {
+function Offers({ offers, setOffers, setModal, notify, eventId, events, accountId, role, live }) {
   const [savedOffers, setSavedOffers] = useState([]);
   const [error, setError] = useState('');
   const [acceptingId, setAcceptingId] = useState(null);
+  const [downloadingId, setDownloadingId] = useState(null);
 
   useEffect(() => {
     if (!live || !accountId) return;
     let current = true;
-    loadEventAssetOffers(eventId).then((rows) => {
-      if (current) setSavedOffers(rows);
-    }).catch((failure) => {
-      if (current) setError(['42P01', 'PGRST205'].includes(failure.code)
-        ? 'Run the event asset exchange offers SQL (0033) in Supabase to load saved event offers.'
-        : failure.message || 'Could not load saved event offers.');
+    const requests = [loadEventAssetOffers(eventId)];
+    if (!eventId) requests.push(loadPropertyExchangeOffers());
+    Promise.allSettled(requests).then((results) => {
+      if (!current) return;
+      setSavedOffers(results.flatMap((result) => result.status === 'fulfilled' ? result.value : []));
+      const failure = results.find((result) => result.status === 'rejected')?.reason;
+      if (failure) setError(['42P01', '42703', 'PGRST205', 'PGRST202'].includes(failure.code)
+        ? 'Apply the exchange offer SQL migrations in Supabase to load all offer history.'
+        : failure.message || 'Could not load all saved offers.');
     });
     return () => { current = false; };
   }, [live, accountId, eventId, offers]);
@@ -583,11 +587,11 @@ function Offers({ offers, setOffers, setModal, notify, eventId, accountId, live 
   const visibleOffers = [...new Map([...localOffers, ...savedOffers]
     .map((offer) => [offer.id, offer])).values()];
 
-  async function acceptAssetOffer(offer) {
+  async function acceptOffer(offer) {
     setError('');
     setAcceptingId(offer.id);
     try {
-      await acceptEventAssetOffer(offer.id);
+      await acceptExchangeOffer(offer);
       setSavedOffers((current) => current.map((item) => item.id === offer.id ? { ...item, status: 'Accepted' } : item));
       setOffers((current) => current.map((item) => item.id === offer.id ? { ...item, status: 'Accepted' } : item));
       notify('Offer accepted');
@@ -595,6 +599,20 @@ function Offers({ offers, setOffers, setModal, notify, eventId, accountId, live 
       setError(failure.message || 'Could not accept the offer.');
     } finally {
       setAcceptingId(null);
+    }
+  }
+
+  async function downloadOffer(offer) {
+    setError('');
+    setDownloadingId(offer.id);
+    try {
+      const { createExchangeOfferPdf } = await import('./lib/exchangeOfferPdf');
+      const { pdf, filename } = createExchangeOfferPdf(offer, events.find((event) => event.id === offer.eventId));
+      pdf.save(filename);
+    } catch (failure) {
+      setError(failure.message || 'Could not create the offer PDF.');
+    } finally {
+      setDownloadingId(null);
     }
   }
 
@@ -606,8 +624,12 @@ function Offers({ offers, setOffers, setModal, notify, eventId, accountId, live 
       <div className="offer-route"><div><span className="avatar small-avatar">{offer.from.split(' ').map((s) => s[0]).join('')}</span><small>OFFERED BY</small><strong>{offer.from}</strong></div><div className="route-line"><ArrowRight /></div><div><span className="avatar small-avatar pale">{offer.to.split(' ').map((s) => s[0]).join('')}</span><small>REQUESTED FROM</small><strong>{offer.to}</strong></div></div>
       <div className="offer-assets"><div><small>Asset offered</small><strong>{offer.offered}</strong></div><ArrowRight size={18} /><div><small>Asset requested</small><strong>{offer.requested}</strong></div><div className="boot"><small>Proposed boot</small><strong>{offer.boot == null ? '—' : reportAmount(offer.boot)}</strong></div></div>
       <div className="offer-footer"><span className={`status ${offer.status === 'Countered' ? 'warning' : ''}`}>{offer.status}</span><span><Lock size={13} /> {offer.visible}</span><div>
-        {offer.status === 'Awaiting response' && (offer.eventId && live
-          ? offer.recipientId === accountId && <button className="button primary" disabled={acceptingId !== null} onClick={() => acceptAssetOffer(offer)}>Accept</button>
+        {canManageOffer(offer, accountId, role) && <>
+          <button className="button secondary" onClick={() => setModal({ type: 'offer', offer })}>Edit offer</button>
+          <button className="button secondary" disabled={downloadingId !== null} onClick={() => downloadOffer(offer)}>{downloadingId === offer.id ? 'Creating PDF…' : 'Download PDF'}</button>
+        </>}
+        {offer.status === 'Awaiting response' && (live
+          ? offer.recipientId === accountId && <button className="button primary" disabled={acceptingId !== null} onClick={() => acceptOffer(offer)}>Accept</button>
           : <><button className="button secondary" onClick={() => notify('Counteroffer started')}>Counter</button><button className="button primary" onClick={() => { setOffers(offers.map((o) => o.id === offer.id ? { ...o, status: 'Accepted' } : o)); notify('Offer accepted'); }}>Accept</button></>)}
       </div></div>
     </article>)}</div>
@@ -1783,10 +1805,11 @@ function EventOfferAssetPicker({ label, groups, assetKey, onChange, loading, dis
   </select></label>;
 }
 
-function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, setOffers, notify, live, userId, role, managedEvent, profileName, ownerEventNumber }) {
-  const offerEvent = type === 'offer' ? managedEvent : null;
-  const offerEventId = offerEvent?.id;
-  const offerParticipants = useEventParticipants(offerEventId, live, demoParticipants);
+function Modal({ type, editingOffer, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, setOffers, notify, live, userId, role, managedEvent, profileName, ownerEventNumber }) {
+  const offerEventId = type === 'offer' ? (editingOffer ? editingOffer.eventId : managedEvent?.id) : undefined;
+  const offerEvent = events.find((event) => event.id === offerEventId);
+  const canChangeEventAssets = role === 'admin';
+  const offerParticipants = useEventParticipants(canChangeEventAssets ? offerEventId : undefined, live, demoParticipants);
   const [offerInventory, setOfferInventory] = useState(null);
   const demoOfferSections = offerEvent && !live ? {
     properties: { status: 'fulfilled', value: properties
@@ -1799,19 +1822,26 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const offerSections = live
     ? (offerInventory?.eventId === offerEventId ? offerInventory?.sections : null)
     : demoOfferSections;
-  const eventAssetGroups = offerEvent ? eventOfferAssetGroups(offerSections, offerParticipants) : [];
+  const eventAssetGroups = offerEventId ? eventOfferAssetGroups(offerSections, offerParticipants) : [];
+  const savedAssets = [editingOffer?.offeredAsset, editingOffer?.requestedAsset].filter(Boolean);
+  const unavailableAssets = offerEventId ? savedAssets.filter((asset) =>
+    !eventAssetGroups.some(({ assets }) => assets.some((choice) => choice.key === asset.key))) : [];
+  if (unavailableAssets.length) eventAssetGroups.push({ title: 'Current offer assets', assets: unavailableAssets });
   const eventAssets = eventAssetGroups.flatMap(({ assets }) => assets);
-  const offerableProperties = getOfferableProperties(properties, userId, live);
+  const offerableProperties = [...getOfferableProperties(properties, editingOffer?.creatorId || userId, live)];
+  if (editingOffer?.offeredAsset && !offerEventId && !offerableProperties.some((property) => property.id === editingOffer.offeredAsset.id)) {
+    offerableProperties.push(editingOffer.offeredAsset);
+  }
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [propertyType, setPropertyType] = useState(selectedProperty?.type || 'Commercial');
   const [councilOfferMembers, setOfferMembers] = useState(live ? [] : registrations.slice(1).map((registration) => ({ id: `demo-${registration.number}`, name: registration.name })));
-  const [offeredPropertyId, setOfferedPropertyId] = useState(offerableProperties[0]?.id || '');
-  const [recipientId, setRecipientId] = useState('');
+  const [offeredPropertyId, setOfferedPropertyId] = useState(editingOffer?.offeredAsset?.id || offerableProperties[0]?.id || '');
+  const [recipientId, setRecipientId] = useState(editingOffer?.recipientId || '');
   const [councilRecipientProperties, setRecipientProperties] = useState([]);
-  const [requestedPropertyId, setRequestedPropertyId] = useState('');
-  const [offeredAssetKey, setOfferedAssetKey] = useState('');
-  const [requestedAssetKey, setRequestedAssetKey] = useState('');
+  const [requestedPropertyId, setRequestedPropertyId] = useState(editingOffer?.requestedAsset?.id || '');
+  const [offeredAssetKey, setOfferedAssetKey] = useState(editingOffer?.offeredAsset?.key || '');
+  const [requestedAssetKey, setRequestedAssetKey] = useState(editingOffer?.requestedAsset?.key || '');
   const [recurrenceFrequency, setRecurrenceFrequency] = useState('none');
   const [recurrenceDayOfWeek, setRecurrenceDayOfWeek] = useState('1');
   const [recurrenceWeekOfMonth, setRecurrenceWeekOfMonth] = useState('1');
@@ -1820,21 +1850,33 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [selectedRegistrationPropertyIds, setSelectedRegistrationPropertyIds] = useState(selectedEvent?.selectedPropertyIds || []);
   const isResidential = propertyType === 'Mobile Home' || propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
-  const offeredAsset = offerEvent
-    ? eventAssets.find((asset) => asset.key === offeredAssetKey)
-    : offerableProperties.find((property) => property.id === offeredPropertyId);
-  const requestedAsset = offerEvent
-    ? eventAssets.find((asset) => asset.key === requestedAssetKey)
-    : councilRecipientProperties.find((property) => property.id === requestedPropertyId);
-  const sameOwner = offerEvent && offeredAsset && requestedAsset && offeredAsset.ownerId === requestedAsset.ownerId;
-  const offerReady = offeredAsset && requestedAsset && (offerEvent ? !sameOwner : Boolean(recipientId));
+  const legacyRecipients = councilOfferMembers.filter((member) => member.id !== editingOffer?.creatorId);
+  if (editingOffer?.recipientId && !legacyRecipients.some((member) => member.id === editingOffer.recipientId)) {
+    legacyRecipients.push({ id: editingOffer.recipientId, name: editingOffer.to });
+  }
+  if (live && editingOffer && !offerEventId && editingOffer.creatorId !== userId && editingOffer.recipientId !== userId) {
+    legacyRecipients.push({ id: userId, name: profileName });
+  }
+  const originalRequested = editingOffer?.recipientId === recipientId ? editingOffer?.requestedAsset : undefined;
+  const recipientProperties = originalRequested && !councilRecipientProperties.some((property) => property.id === originalRequested.id)
+    ? [originalRequested, ...councilRecipientProperties] : councilRecipientProperties;
+  const originalOffered = editingOffer?.offeredAsset;
+  const offeredAsset = offerEventId
+    ? savedAssets.find((asset) => asset.key === offeredAssetKey) || eventAssets.find((asset) => asset.key === offeredAssetKey)
+    : (originalOffered?.id === offeredPropertyId ? originalOffered : offerableProperties.find((property) => property.id === offeredPropertyId));
+  const requestedAsset = offerEventId
+    ? savedAssets.find((asset) => asset.key === requestedAssetKey) || eventAssets.find((asset) => asset.key === requestedAssetKey)
+    : (originalRequested?.id === requestedPropertyId ? originalRequested : recipientProperties.find((property) => property.id === requestedPropertyId));
+  const sameOwner = offerEventId && offeredAsset && requestedAsset && offeredAsset.ownerId === requestedAsset.ownerId;
+  const demoNotesOnly = !live && editingOffer && !editingOffer.offeredAsset;
+  const offerReady = demoNotesOnly || (offeredAsset && requestedAsset && (offerEventId ? !sameOwner : Boolean(recipientId)));
   const registrationProperties = properties.filter((property) => !live || property.ownerId === userId);
   const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredAsset, requestedAsset);
 
   const toggleRegistrationProperty = (propertyId) => setSelectedRegistrationPropertyIds((selected) => selected.includes(propertyId) ? selected.filter((id) => id !== propertyId) : [...selected, propertyId]);
 
   useEffect(() => {
-    if (!offerEventId || !live) return;
+    if (!offerEventId || !live || !canChangeEventAssets) return;
     let current = true;
     Promise.allSettled(offerEventSections.map(({ load }) => load(offerEventId))).then((results) => {
       if (current) setOfferInventory({
@@ -1843,7 +1885,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       });
     });
     return () => { current = false; };
-  }, [offerEventId, live]);
+  }, [offerEventId, live, canChangeEventAssets]);
 
   useEffect(() => {
     if (type !== 'offer' || offerEventId || !live) return;
@@ -1859,7 +1901,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     if (live) {
       let current = true;
       loadMemberProperties(recipientId).then((items) => {
-        if (current) { setRecipientProperties(items); setRequestedPropertyId(items[0]?.id || ''); }
+        if (current) { setRecipientProperties(items); setRequestedPropertyId((previous) => previous || items[0]?.id || ''); }
       }).catch((loadError) => {
         if (current) setError(loadError.message || 'Unable to load this member’s properties.');
       });
@@ -1868,7 +1910,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       const member = councilOfferMembers.find((item) => item.id === recipientId);
       const items = initialProperties.map((property, index) => ({ ...property, id: `${recipientId}-${index}`, title: `${member?.name || 'Member'} · ${property.title}` }));
       setRecipientProperties(items);
-      setRequestedPropertyId(items[0]?.id || '');
+      setRequestedPropertyId((previous) => previous || items[0]?.id || '');
     }
   }, [type, live, recipientId, offerEventId, councilOfferMembers]);
 
@@ -1942,15 +1984,21 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           notify(registration.alreadyRegistered ? 'Property selections updated.' : registration.restored ? 'Registration restored and properties saved.' : selectedEvent.price ? 'Registration and properties saved. Payment is pending.' : 'Registration and properties confirmed.');
         } else if (type === 'offer') {
           if (!offerReady) throw new Error('Select assets from two different parties before sending the offer.');
-          if (offerEvent) {
+          if (editingOffer) {
+            await updateExchangeOffer(editingOffer, offeredAsset, requestedAsset, recipientId, data);
+            setOffers((current) => current.filter((offer) => offer.id !== editingOffer.id));
+          } else if (offerEventId) {
             const saved = await createEventAssetOffer(offerEventId, offeredAsset, requestedAsset, data);
             setOffers((current) => [...current, { ...saved, viewerId: userId }]);
           } else {
-            await createExchangeProposal(userId, { recipientId, offeredPropertyId: offeredAsset.id, requestedPropertyId: requestedAsset.id, oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes') });
+            const saved = await createExchangeProposal(userId, { recipientId, offeredPropertyId: offeredAsset.id, requestedPropertyId: requestedAsset.id, oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes') });
             const recipient = councilOfferMembers.find((member) => member.id === recipientId);
-            setOffers((current) => [...current, { id: crypto.randomUUID(), from: 'You', to: recipient?.name || 'Other party', offered: offeredAsset.title, requested: requestedAsset.title, boot: bootDifference, status: 'Awaiting response', visible: '2 parties + admin' }]);
+            setOffers((current) => [...current, { ...toPropertyExchangeOffer({
+              ...saved, from_name: profileName, to_name: recipient?.name || 'Other party',
+              offered_title: offeredAsset.title, requested_title: requestedAsset.title,
+            }), viewerId: userId }]);
           }
-          notify('Private exchange offer sent');
+          notify(editingOffer ? 'Offer updated and awaiting response' : 'Private exchange offer sent');
         }
         onClose();
         return;
@@ -2010,12 +2058,17 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         return;
       }
       const recipient = councilOfferMembers.find((member) => member.id === recipientId);
-      setOffers((current) => [...current, {
-        id: crypto.randomUUID(), eventId: offerEventId,
-        from: offeredAsset.ownerName || 'Jordan Ellis', to: requestedAsset.ownerName || recipient?.name || 'Other party',
-        offered: offeredAsset.title, requested: requestedAsset.title, boot: bootDifference, status: 'Awaiting response', visible: '2 parties + admin',
-      }]);
-      notify('Private exchange offer sent');
+      const saved = {
+        ...(demoNotesOnly ? editingOffer : {
+          id: editingOffer?.id || crypto.randomUUID(), eventId: offerEventId, recipientId,
+          creatorId: editingOffer?.creatorId || userId, createdAt: editingOffer?.createdAt || new Date().toISOString(),
+          from: offeredAsset.ownerName || profileName, to: requestedAsset.ownerName || recipient?.name || editingOffer?.to || 'Other party',
+          offered: offeredAsset.title, requested: requestedAsset.title, boot: bootDifference, offeredAsset, requestedAsset,
+        }),
+        oursNotes: data.get('oursNotes'), theirsNotes: data.get('theirsNotes'), status: 'Awaiting response', visible: '2 parties + admin',
+      };
+      setOffers((current) => editingOffer ? current.map((offer) => offer.id === saved.id ? saved : offer) : [...current, saved]);
+      notify(editingOffer ? 'Offer updated and awaiting response' : 'Private exchange offer sent');
     } else notify('Registration confirmed and email queued');
     onClose();
   };
@@ -2107,12 +2160,13 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     </section>}
     {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select any of your properties you want presented at this meeting. You can return to this event later to add or remove properties.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity · {property.status}</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any properties registered to your account. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
-      <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
-      <div className="form-grid">{offerEvent ? <>
+      <p className="eyebrow">{offerEvent?.title || 'Private negotiation'}</p><h2>{editingOffer ? 'Edit exchange offer' : 'Initiate exchange offer'}</h2>
+      <p>{editingOffer?.status === 'Accepted' ? 'The recipient will need to review and accept the updated offer.' : 'Only the parties to this exchange and administrators can view these terms.'}</p>
+      {!demoNotesOnly && <div className="form-grid">{offerEventId ? <>
         <EventOfferAssetPicker label="Your property or asset" groups={eventAssetGroups} assetKey={offeredAssetKey}
-          onChange={setOfferedAssetKey} loading={!offerSections} disabled={busy} />
+          onChange={setOfferedAssetKey} loading={canChangeEventAssets && !offerSections} disabled={busy || !canChangeEventAssets} />
         <EventOfferAssetPicker label="Other party" groups={eventAssetGroups} assetKey={requestedAssetKey}
-          onChange={setRequestedAssetKey} loading={!offerSections} disabled={busy} />
+          onChange={setRequestedAssetKey} loading={canChangeEventAssets && !offerSections} disabled={busy || !canChangeEventAssets} />
         {offerEventSections.filter(({ key }) => offerSections?.[key]?.status === 'rejected').map(({ key, title }) =>
           <p className="field-note full" key={key} role="alert">Unable to load {title.toLowerCase()}. {offerSections[key].reason?.message}</p>)}
         {sameOwner && <p className="field-note full" role="status">Choose assets from two different participants.</p>}
@@ -2122,9 +2176,9 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
           setRecipientId(event.target.value);
           setRequestedPropertyId('');
           setRecipientProperties([]);
-        }} required><option value="" disabled>Select a council member</option>{councilOfferMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>
-        {recipientId && <label className="full">Other party property<select value={requestedAsset?.id || ''} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{councilRecipientProperties.length ? 'Select their property' : 'No properties available'}</option>{councilRecipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}
-      </>}</div>
+        }} required><option value="" disabled>Select a council member</option>{legacyRecipients.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>
+        {recipientId && <label className="full">Other party property<select value={requestedAsset?.id || ''} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}
+      </>}</div>}
       <div className="offer-comparison">
         <div className="offer-grid-heading" /><div className="offer-grid-heading">Offered</div><div className="offer-grid-heading">Requested</div>
         {[
@@ -2135,10 +2189,10 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         ].map(([label, ours, theirs]) => <Fragment key={label}>
           <span>{label}</span><strong>{ours == null ? '—' : reportAmount(ours)}</strong><strong>{theirs == null ? '—' : reportAmount(theirs)}</strong>
         </Fragment>)}
-        <span>Notes</span><label><textarea name="oursNotes" aria-label="Notes about the offered asset" placeholder="Add notes about the offered asset" /></label><label><textarea name="theirsNotes" aria-label="Notes about the requested asset" placeholder="Add notes about the requested asset" /></label>
+        <span>Notes</span><label><textarea name="oursNotes" defaultValue={editingOffer?.oursNotes} aria-label="Notes about the offered asset" placeholder="Add notes about the offered asset" /></label><label><textarea name="theirsNotes" defaultValue={editingOffer?.theirsNotes} aria-label="Notes about the requested asset" placeholder="Add notes about the requested asset" /></label>
       </div>
       {error && <div className="modal-global-error">{error}</div>}
-      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !offerReady}>{busy ? 'Sending…' : 'Send private offer'}</button></div>
+      <div className="modal-actions"><button type="button" className="button secondary" onClick={onClose}>Cancel</button><button className="button primary" disabled={busy || !offerReady}>{editingOffer ? (busy ? 'Saving…' : 'Save changes') : (busy ? 'Sending…' : 'Send private offer')}</button></div>
     </form>}
   </div></div>;
 }

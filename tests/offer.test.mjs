@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { calculateOfferComparison, getOfferableProperties } from '../src/lib/offer.js';
+import { calculateOfferComparison, canManageOffer, getOfferableProperties } from '../src/lib/offer.js';
 
 test('calculates equity as value minus debt', () => {
   const result = calculateOfferComparison({ value: 800000, debt: 250000 }, { value: 625000, debt: 125000 });
@@ -33,4 +33,12 @@ test('only allows the signed-in user to offer their own properties', () => {
 
   assert.deepEqual(getOfferableProperties(properties, 'current-user', true).map((property) => property.id), ['ours-1', 'ours-2']);
   assert.deepEqual(getOfferableProperties(properties, 'current-user', false), properties);
+});
+
+test('allows the creator and admins to manage offers, while recipients can only review them', () => {
+  const offer = { creatorId: 'maker', recipientId: 'recipient' };
+  assert.equal(canManageOffer(offer, 'maker', 'member'), true);
+  assert.equal(canManageOffer(offer, 'recipient', 'member'), false);
+  assert.equal(canManageOffer(offer, 'administrator', 'admin'), true);
+  assert.equal(canManageOffer(offer, undefined, 'admin'), false);
 });

@@ -171,18 +171,71 @@ export async function createExchangeProposal(_userId, values) {
   return data;
 }
 
-const toEventAssetOffer = (row) => ({
+const offerStatus = {
+  proposed: 'Awaiting response', countered: 'Countered', accepted: 'Accepted', declined: 'Declined', withdrawn: 'Withdrawn',
+};
+
+const toOfferAsset = (asset) => ({
+  id: asset.id, kind: asset.kind, key: asset.kind + ':' + asset.id,
+  ownerId: asset.owner_id, ownerName: asset.owner_name, title: asset.label, option: asset.label,
+  value: asset.value, debt: asset.debt,
+});
+
+const offerHistory = (row) => ({
   id: row.id,
-  eventId: row.event_id,
+  revision: row.offer_revision,
   recipientId: row.recipient_id,
+  createdAt: row.created_at,
+  oursNotes: row.ours_notes || '',
+  theirsNotes: row.theirs_notes || '',
+  status: offerStatus[row.status] || row.status,
+  boot: row.proposed_boot,
+  visible: '2 parties + admin',
+});
+
+const toEventAssetOffer = (row) => ({
+  ...offerHistory(row),
+  eventId: row.event_id,
+  creatorId: row.created_by,
   from: row.offered_asset.owner_name,
   to: row.requested_asset.owner_name,
   offered: row.offered_asset.label,
   requested: row.requested_asset.label,
-  boot: row.proposed_boot,
-  status: row.status === 'proposed' ? 'Awaiting response' : 'Accepted',
-  visible: '2 parties + admin',
+  offeredAsset: toOfferAsset(row.offered_asset),
+  requestedAsset: toOfferAsset(row.requested_asset),
 });
+
+export const toPropertyExchangeOffer = (row) => ({
+  ...offerHistory(row),
+  creatorId: row.initiated_by,
+  from: row.from_name,
+  to: row.to_name,
+  offered: row.offered_title,
+  requested: row.requested_title,
+  offeredAsset: { id: row.offered_property_id, title: row.offered_title, value: row.ours_value, debt: row.ours_debt },
+  requestedAsset: { id: row.requested_property_id, title: row.requested_title, value: row.theirs_value, debt: row.theirs_debt },
+});
+
+export async function loadPropertyExchangeOffers() {
+  return (await loadAllRows(() => supabase.rpc('list_property_exchange_offers'))).map(toPropertyExchangeOffer);
+}
+
+export async function updateExchangeOffer(offer, offered, requested, recipientId, notes) {
+  const { error } = await supabase.rpc('edit_exchange_offer', {
+    p_offer_id: offer.id,
+    p_revision: offer.revision,
+    p_event_offer: Boolean(offer.eventId),
+    p_offered_kind: offered.kind || 'property',
+    p_offered_id: offered.id,
+    p_requested_kind: requested.kind || 'property',
+    p_requested_id: requested.id,
+    p_recipient_id: recipientId || null,
+    p_ours_notes: notes.get('oursNotes'),
+    p_theirs_notes: notes.get('theirsNotes'),
+  });
+  if (error?.code === 'PGRST202') throw new Error('Run the exchange offer management SQL (0034) in Supabase first.');
+  if (error) throw error;
+}
 
 export async function createEventAssetOffer(eventId, offered, requested, notes) {
   const { data, error } = await supabase.rpc('create_event_asset_exchange_offer', {
@@ -201,17 +254,19 @@ export async function createEventAssetOffer(eventId, offered, requested, notes) 
 
 export async function loadEventAssetOffers(eventId) {
   const rows = await loadAllRows(() => {
-    const query = supabase.from('event_asset_exchange_offers').select('id, event_id, recipient_id, offered_asset, requested_asset, proposed_boot, status')
+    const query = supabase.from('event_asset_exchange_offers').select('id, offer_revision, event_id, created_by, recipient_id, offered_asset, requested_asset, proposed_boot, status, created_at, ours_notes, theirs_notes')
       .order('created_at').order('id');
     return eventId ? query.eq('event_id', eventId) : query;
   });
   return rows.map(toEventAssetOffer);
 }
 
-export async function acceptEventAssetOffer(offerId) {
-  const { error } = await supabase.from('event_asset_exchange_offers')
-    .update({ status: 'accepted' }).eq('id', offerId).select('id').single();
+export async function acceptExchangeOffer(offer) {
+  const table = offer.eventId ? 'event_asset_exchange_offers' : 'property_exchange_offers';
+  const { data, error } = await supabase.from(table).update({ status: 'accepted' })
+    .eq('id', offer.id).eq('offer_revision', offer.revision).select('id').maybeSingle();
   if (error) throw error;
+  if (!data) throw new Error('This offer changed or is no longer available to accept.');
 }
 
 export async function createProperty(userId, values) {
@@ -351,8 +406,8 @@ async function loadAllRows(queryPage) {
   for (let offset = 0; ; offset += pageSize) {
     const { data, error } = await queryPage().range(offset, offset + pageSize - 1);
     if (error) throw error;
-    rows.push(...data);
-    if (data.length < pageSize) return rows;
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) return rows;
   }
 }
 
