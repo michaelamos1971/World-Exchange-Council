@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from '../src/lib/zander.js';
+import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, refreshZanderPropertyDetails, removeZanderSelfReference, removeZanderTable, updateZanderRelationship } from '../src/lib/zander.js';
 
 test('selecting a registered property assigns it and populates Value and Debt', () => {
   const entry = { id: '1', propertyId: '', value: '', debt: '', boot: '5000' };
@@ -141,4 +141,23 @@ test('Boot updates with equity changes, distinguishes a known zero, and stays bl
     amount: 25, targetTableId: '1', payerTableId: '1', receiverTableId: '2',
   });
   assert.equal(calculateZanderBoots([target, { ...source, propertyId: '' }, later]).has('2'), false);
+});
+
+test('reopening a saved Zander board prefers current title, identifier and finances for the same registered property ID', () => {
+  const saved = [
+    { id: '1', propertyId: '2d-id', propertyTitle: 'Old title', propertyCode: '2C', value: '10000', debt: '1000', in: ['2'], out: ['2'] },
+    { id: '2', propertyId: 'archived', propertyTitle: 'Historical details', value: '2500', debt: '0', in: ['1'], out: ['1'] },
+  ];
+  const verified = refreshZanderPropertyDetails(saved, [
+    { id: 'another-id', title: 'Unrelated property', eventDisplayCode: '2C', value: 500, debt: 0 },
+    { id: '2d-id', title: 'Updated title', eventDisplayCode: '2D', value: 24000, debt: 4000 },
+  ]);
+  assert.equal(verified[0].propertyTitle, 'Updated title');
+  assert.equal(verified[0].propertyCode, '2D');
+  assert.equal(verified[0].value, '24000');
+  assert.equal(verified[0].debt, '4000');
+  assert.deepEqual(verified[0].out, ['2']);
+  assert.equal(verified[1], saved[1]);
+  assert.equal(saved[0].propertyTitle, 'Old title');
+  assert.equal(calculateZanderBoots(verified).get('1').amount, 17500);
 });

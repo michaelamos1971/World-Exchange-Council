@@ -436,20 +436,17 @@ export async function updateHaveWantEntry(entryId, values) {
 }
 
 export async function loadEventBoardProperties(eventId) {
-  const { data, error } = await supabase
-    .from('event_properties')
-    .select('id, property_id, display_code, property_snapshot')
-    .eq('event_id', eventId)
-    .order('display_code', { ascending: true });
+  const { data, error } = await supabase.rpc('get_zander_event_properties', { p_event_id: eventId });
+  if (error?.code === 'PGRST202') throw new Error('Run the current Zander property details SQL in Supabase first.');
   if (error) throw error;
-  return (data || []).map((row) => ({
+  return data.map((row) => ({
     id: row.property_id,
-    eventPropertyId: row.id,
+    eventPropertyId: row.event_property_id,
     eventDisplayCode: row.display_code,
-    title: row.property_snapshot?.title || `Property ${row.display_code}`,
-    value: Number(row.property_snapshot?.market_value || 0),
-    debt: Number(row.property_snapshot?.debt || 0),
-    ownerName: row.property_snapshot?.owner_name || '',
+    title: row.title,
+    value: row.market_value,
+    debt: row.debt,
+    ownerName: row.owner_name || '',
   }));
 }
 

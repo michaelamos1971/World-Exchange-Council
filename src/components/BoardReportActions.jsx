@@ -14,7 +14,7 @@ export default function BoardReportActions({ title, event, makeTables, disabled,
     setPdfBusy(true);
     try {
       const { boardPdfFilename, createBoardPdf } = await import('../lib/boardPdf');
-      const report = createBoardPdf({ title, event, tables: makeTables() });
+      const report = createBoardPdf({ title, event, tables: await makeTables() });
       report.save(boardPdfFilename(title, event));
     } catch (failure) {
       setError(failure.message || 'Unable to download the PDF.');

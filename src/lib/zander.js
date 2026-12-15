@@ -123,3 +123,19 @@ export function calculateZanderBoots(board) {
   }
   return results;
 }
+
+// A saved board can retain an old copy, but a live event registration takes precedence.
+export function refreshZanderPropertyDetails(board, properties) {
+  const byId = new Map(properties.map((property) => [property.id, property]));
+  return board.map((entry) => {
+    const property = byId.get(entry.propertyId);
+    if (!property) return entry;
+    return {
+      ...entry,
+      value: property.value == null ? '' : String(property.value),
+      debt: property.debt == null ? '' : String(property.debt),
+      propertyTitle: property.title || '',
+      propertyCode: property.eventDisplayCode || '',
+    };
+  });
+}

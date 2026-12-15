@@ -53,7 +53,7 @@ import { motivationLabel, motivationOptions } from './lib/motivation';
 import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { isProfileComplete, toEditableProfile } from './lib/profile';
-import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, removeZanderSelfReference, removeZanderTable, updateZanderRelationship, zanderTableEquity } from './lib/zander';
+import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, refreshZanderPropertyDetails, removeZanderSelfReference, removeZanderTable, updateZanderRelationship, zanderTableEquity } from './lib/zander';
 import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
@@ -1030,7 +1030,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
   const [savedBoards, setSavedBoards] = useState([]);
   const [boardId, setBoardId] = useState('');
   const [boardName, setBoardName] = useState('');
-  const [board, setBoard] = useState(startingBoard);
+  const [boardEntries, setBoard] = useState(startingBoard);
   const [phase, setPhase] = useState('adding');
   const [matches, setMatches] = useState([]);
   const [loadedEventId, setLoadedEventId] = useState(null);
@@ -1043,10 +1043,30 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
   const savedBoard = savedBoards.find((item) => item.id === boardId);
   const baseline = savedBoard?.board.length ? savedBoard.board : startingBoard;
   const dirty = (boardName !== (savedBoard?.name || nextZanderBoardName(savedBoards))) ||
-    phase !== (savedBoard?.phase || 'adding') || JSON.stringify(board) !== JSON.stringify(baseline);
+    phase !== (savedBoard?.phase || 'adding') || JSON.stringify(boardEntries) !== JSON.stringify(baseline);
   const canEdit = boardReady && isAdmin && !saving && phase !== 'locked';
   const canAdd = canEdit && phase === 'adding';
   const selectableProperties = live ? boardProperties : properties;
+  const board = refreshZanderPropertyDetails(boardEntries, selectableProperties);
+  const selectedEventRef = useRef(selectedEventId);
+
+  useEffect(() => { selectedEventRef.current = selectedEventId; }, [selectedEventId]);
+
+  async function verifyEventProperties() {
+    if (!live) return properties;
+    const current = await loadEventBoardProperties(selectedEventId);
+    if (selectedEventRef.current === selectedEventId) setBoardProperties(current);
+    return current;
+  }
+
+  async function refreshEventProperties() {
+    setError('');
+    try {
+      await verifyEventProperties();
+    } catch (failure) {
+      setError(failure.message || 'Unable to verify current property details.');
+    }
+  }
   const bootByTable = calculateZanderBoots(board);
   const bootNote = (boot) => boot.amount === 0 ? 'Equal equity'
     : 'Table ' + boot.payerTableId + ' adds to table ' + boot.receiverTableId;
@@ -1107,6 +1127,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
     if (next) {
       setError('');
       openBoard(next, savedBoards);
+      if (live) refreshEventProperties();
     }
   }
 
@@ -1128,20 +1149,16 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
       return false;
     }
 
-    const propertyById = new Map([...properties, ...selectableProperties].map((property) => [property.id, property]));
-    const nextBoots = calculateZanderBoots(nextBoard);
-    const snapshot = nextBoard.map((entry) => {
-      const boot = nextBoots.get(entry.id);
-      const withBoot = { ...entry, boot: boot ? String(boot.amount) : '' };
-      if (!entry.propertyId) return withBoot;
-      const property = propertyById.get(entry.propertyId);
-      return { ...withBoot, propertyTitle: entry.propertyTitle || property?.title || '',
-        propertyCode: entry.propertyCode || property?.eventDisplayCode || '' };
-    });
-    const payload = { id: boardId || null, version: savedBoard?.version, name, board: snapshot, phase: nextPhase, matches: nextMatches };
     setSaving(true);
     setError('');
     try {
+      const verifiedBoard = refreshZanderPropertyDetails(nextBoard, await verifyEventProperties());
+      const nextBoots = calculateZanderBoots(verifiedBoard);
+      const snapshot = verifiedBoard.map((entry) => {
+        const boot = nextBoots.get(entry.id);
+        return { ...entry, boot: boot ? String(boot.amount) : '' };
+      });
+      const payload = { id: boardId || null, version: savedBoard?.version, name, board: snapshot, phase: nextPhase, matches: nextMatches };
       const saved = live ? await saveZanderBoard(adminUserId, selectedEventId, payload) : {
         ...payload, id: boardId || crypto.randomUUID(), version: (savedBoard?.version || 0) + 1,
       };
@@ -1267,17 +1284,20 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
   const ActionIcon = phase === 'locked' ? Unlock : Lock;
   const groupedMatches = [2, 3, 4].map((length) => ({ length, matches: matches.filter((match) => match.length === length) }));
 
-  const makeZanderReport = () => {
-    const propertyById = new Map([...properties, ...selectableProperties].map((property) => [property.id, property]));
+  const makeZanderReport = async () => {
+    const current = await verifyEventProperties();
+    const byId = new Map(current.map((property) => [property.id, property]));
+    const verifiedBoard = refreshZanderPropertyDetails(boardEntries, current);
+    const verifiedBoots = calculateZanderBoots(verifiedBoard);
     const tables = [{
       heading: phase === 'locked' ? 'Closed property board' : 'Draft property board',
       columns: [['Table', .07], ['Property', .23], ['Value', .11], ['Debt', .11], ['Equity', .11], ['Boot', .17], ['In', .10], ['Out', .10]],
-      rows: board.filter((entry) => entry.propertyId || entry.value || entry.debt).map((entry) => {
-        const property = propertyById.get(entry.propertyId);
+      rows: verifiedBoard.filter((entry) => entry.propertyId || entry.value || entry.debt).map((entry) => {
+        const property = byId.get(entry.propertyId);
         const label = entry.propertyId
-          ? [entry.propertyCode || property?.eventDisplayCode, entry.propertyTitle || property?.title || 'Property record'].filter(Boolean).join(' · ')
+          ? [entry.propertyCode || property?.eventDisplayCode, entry.propertyTitle || property?.title || 'Property record', live && !property ? 'Saved details (not currently registered)' : ''].filter(Boolean).join(' · ')
           : '';
-        const boot = bootByTable.get(entry.id);
+        const boot = verifiedBoots.get(entry.id);
         const bootLabel = boot ? reportAmount(boot.amount) + '\n' + bootNote(boot) : '';
         return [entry.id, label, reportAmount(entry.value), reportAmount(entry.debt),
           reportAmount(zanderTableEquity(entry)), bootLabel,
@@ -1309,6 +1329,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
         <label>Board name<input value={boardName} maxLength={80} disabled={saving} onChange={(event) => setBoardName(event.target.value)} /></label>
         <button className="button secondary" type="button" disabled={!savedBoard || dirty || saving} onClick={startNewBoard}>New board</button>
         <button className="button secondary zander-remove" type="button" disabled={saving} onClick={clearBoard}>Clear board</button>
+        {live && <button className="button secondary" type="button" disabled={saving} onClick={refreshEventProperties}>Refresh property details</button>}
         {(!savedBoard || dirty) && <small>Save this board before starting another or preparing a report.</small>}
       </>}
     </section>}
@@ -1335,7 +1356,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
                 <select aria-label={`Registered property for table ${entry.id}`} value={entry.propertyId || ''} disabled={!canEdit || !selectableProperties.length} onChange={(event) => selectProperty(entry.id, event.target.value)}>
                   <option value="">{selectableProperties.length ? 'Select event property' : 'No properties registered for this event'}</option>
                   {entry.propertyId && !selectableProperties.some((property) => property.id === entry.propertyId) &&
-                    <option value={entry.propertyId}>{[entry.propertyCode, entry.propertyTitle || 'Saved property'].filter(Boolean).join(' · ')}</option>}
+                    <option value={entry.propertyId}>{[entry.propertyCode, entry.propertyTitle || 'Saved property', 'Not currently registered'].filter(Boolean).join(' · ')}</option>}
                   {selectableProperties.map((property) => {
                     const available = isZanderPropertyAvailable(board, entry.id, property.id);
                     return <option key={property.id} value={property.id} disabled={!available}>{property.eventDisplayCode ? property.eventDisplayCode + ' · ' : ''}{property.title}{property.ownerName ? ` — ${property.ownerName}` : ''}{!available ? ' (Already selected)' : ''}</option>;
@@ -1361,7 +1382,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
                 return <div className="zander-table-row" key={`${entry.id}-${index}`}>
                   <input aria-label={`Table ${entry.id} In row ${index + 1}`} title={requiredIncoming ? `Required because table ${entry.in[index]} is Out to table 1` : undefined} className={`relationship-input ${requiredIncoming ? 'required-relationship' : ''}`} inputMode="numeric" value={entry.in[index] || ''} disabled={!canEdit || requiredIncoming} aria-invalid={entry.in[index] === entry.id} onChange={(event) => updateRelationship(entry.id, 'in', index, event.target.value)} onBlur={(event) => validateRelationship(entry.id, 'in', index, event.target.value)} />
                   <div className={`zander-financial-cell ${!field ? 'empty' : ''}`}>
-                    {field && <><label htmlFor={`zander-${entry.id}-${field.key}`}>{field.label}</label><span>$</span>{field.editable ? <input id={`zander-${entry.id}-${field.key}`} aria-label={`Table ${entry.id} ${field.label}`} inputMode="decimal" value={entry[field.key]} disabled={!canEdit} placeholder="—" onChange={(event) => updateFinance(entry.id, field.key, event.target.value)} /> : <output id={`zander-${entry.id}-${field.key}`}
+                    {field && <><label htmlFor={`zander-${entry.id}-${field.key}`}>{field.label}</label><span>$</span>{field.editable ? <input id={`zander-${entry.id}-${field.key}`} aria-label={`Table ${entry.id} ${field.label}`} inputMode="decimal" value={entry[field.key]} disabled={!canEdit || Boolean(entry.propertyId)} placeholder="—" onChange={(event) => updateFinance(entry.id, field.key, event.target.value)} /> : <output id={`zander-${entry.id}-${field.key}`}
                       aria-describedby={field.key === 'boot' && boot ? 'zander-boot-note-' + entry.id : undefined}>
                       {(field.key === 'boot' ? boot?.amount : equity)?.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) ?? '—'}
                     </output>}</>}
@@ -1374,7 +1395,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
           </article>;
         })}
       </div>
-      <div className="zander-help"><FileText size={17} /><p><strong>How matching works</strong>Every table after table 1 is required to be Out to table 1. For any additional relationship to count, table A's Out number must appear in the matching table's In column. Boot compares equity against the first matched table in Out. The lower-equity property adds the difference. Boot does not change which tables match.</p></div>
+      <div className="zander-help"><FileText size={17} /><p><strong>How matching works</strong>Every table after table 1 is required to be Out to table 1. For any additional relationship to count, table A's Out number must appear in the matching table's In column. Boot compares equity against the first matched table in Out. The lower-equity property adds the difference. Boot does not change which tables match. To update a linked property’s title, value, or debt, edit its record in Properties.</p></div>
     </section>
     <section className={`zander-report ${phase === 'locked' ? 'ready' : ''}`}>
       <div className="zander-report-heading"><span><Sparkles size={19} /></span><div><p className="eyebrow">Match report</p><h2>{phase === 'locked' ? `${matches.length} unique ${matches.length === 1 ? 'match' : 'matches'}` : 'Report generated when the Zander closes'}</h2></div></div>
