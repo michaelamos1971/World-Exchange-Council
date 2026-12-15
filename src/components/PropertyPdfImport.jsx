@@ -2,7 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { importPdfProperty, loadUsers } from '../lib/data';
 import { validateNewUser } from '../lib/newUser';
 import { motivationOptions } from '../lib/motivation';
-import { importPropertyTypes, parsePropertyPdf } from '../lib/propertyPdfImport';
+import { parsePropertyPdf } from '../lib/propertyPdfImport';
+import { propertyTypes } from '../lib/propertyTypes';
 
 const propertyFields = [
   ['title', 'Property title', { required: true, maxLength: 200 }, 'full'],
@@ -25,7 +26,7 @@ const propertyFields = [
 function requiredPropertyFields(draft) {
   const { title, subtype, address, city, state, value } = draft;
   if (!title?.trim() || !address?.trim() || !city?.trim() ||
-      !/^[a-z]{2}$/i.test(state?.trim()) || !importPropertyTypes.includes(subtype) ||
+      !/^[a-z]{2}$/i.test(state?.trim()) || !propertyTypes.includes(subtype) ||
       value === '' || value == null || !Number.isFinite(Number(value)) || Number(value) < 0) {
     throw new Error('Review the title, type, street address, city, two-letter state, and market value.');
   }
@@ -70,7 +71,7 @@ function PropertyDraft({ row, members, events, onChange, onRemove, onCopy, initi
         <legend>Property details</legend>
         <div className="form-grid">
           {propertyFields.map(([key, label, attrs, className]) => <label className={className} key={key}>{label}<input {...attrs} value={field(key)} onChange={(event) => change(key, event.target.value)} /></label>)}
-          <label>Property type<select required value={field('subtype')} onChange={(event) => change('subtype', event.target.value)}><option value="">Select property type</option>{importPropertyTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
+          <label>Property type<select required value={field('subtype')} onChange={(event) => change('subtype', event.target.value)}><option value="">Select property type</option>{propertyTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
           <label>Type of control<select value={field('controlType')} onChange={(event) => change('controlType', event.target.value)}><option value="">Not specified</option><option value="owner">Owner</option><option value="listed">Listed</option><option value="option">Option</option><option value="proposed_exchange">Proposed exchange</option><option value="no_control">No control</option></select></label>
           <label className="full">Motivation<select value={field('motivation')} onChange={(event) => change('motivation', event.target.value)}><option value="">Not rated</option>{motivationOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
           <label className="full">Description and notes<textarea maxLength={11500} value={field('description')} onChange={(event) => change('description', event.target.value)} /></label>

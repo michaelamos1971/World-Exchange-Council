@@ -1,3 +1,4 @@
+import { propertyCategory, propertyTypes } from './lib/propertyTypes';
 import ManagedEventRoster from './components/ManagedEventRoster';
 import PropertyContact from './components/PropertyContact';
 import PropertyPdfImport from './components/PropertyPdfImport';
@@ -463,7 +464,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
   const [filters, setFilters] = useState(EMPTY_PROPERTY_FILTERS);
   const filterableProperties = eventProperties.map((property) => ({ ...property, ownerId: property.ownerId || currentUserId, ownerName: property.ownerName || currentUserName }));
   const propertyOwners = [...new Map(filterableProperties.map((property) => [property.ownerId, property.ownerName]).filter(([, ownerName]) => ownerName)).entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name));
-  const propertyTypes = [...new Set(filterableProperties.map((property) => property.type).filter(Boolean))].sort();
+  const filterTypes = [...new Set([...propertyTypes, ...filterableProperties.map((property) => property.type).filter(Boolean)])].sort();
   const propertyStates = [...new Set(filterableProperties.map(getPropertyState).filter(Boolean))].sort();
   const activeFilterCount = Object.values(filters).filter((value) => value !== '').length;
   const shown = filterProperties(filterableProperties, query, filters);
@@ -484,7 +485,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
       <div className="filter-heading"><div><p className="eyebrow">Refine portfolio</p><h2>Filter properties</h2></div><button className="text-button" type="button" onClick={resetFilters} disabled={!activeFilterCount}>Clear all</button></div>
       <div className="filter-grid">
         <label>User Name<select value={filters.ownerId} onChange={(event) => updateFilter('ownerId', event.target.value)}><option value="">All users</option>{propertyOwners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}</select></label>
-        <label>Property Type<select value={filters.type} onChange={(event) => updateFilter('type', event.target.value)}><option value="">All property types</option>{propertyTypes.map((propertyType) => <option key={propertyType} value={propertyType}>{propertyType}</option>)}</select></label>
+        <label>Property Type<select value={filters.type} onChange={(event) => updateFilter('type', event.target.value)}><option value="">All property types</option>{filterTypes.map((propertyType) => <option key={propertyType} value={propertyType}>{propertyType}</option>)}</select></label>
         <label>State<select value={filters.state} onChange={(event) => updateFilter('state', event.target.value)}><option value="">All states</option>{propertyStates.map((state) => <option key={state} value={state}>{state}</option>)}</select></label>
         <label>Motivation<select value={filters.motivation} onChange={(event) => updateFilter('motivation', event.target.value)}><option value="">Any motivation</option>{motivationOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         <FilterRange label="Value" minName="valueMin" maxName="valueMax" filters={filters} updateFilter={updateFilter} />
@@ -1619,7 +1620,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [eventStartsAt, setEventStartsAt] = useState('');
   const [eventRegistrationOpen, setEventRegistrationOpen] = useState(type === 'register');
   const [selectedRegistrationPropertyIds, setSelectedRegistrationPropertyIds] = useState(selectedEvent?.selectedPropertyIds || []);
-  const isResidential = propertyType === 'Residential' || propertyType.startsWith('Residential ·');
+  const isResidential = propertyType === 'Mobile Home' || propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
   const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
   const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
@@ -1702,7 +1703,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
       try {
         if (type === 'property') {
           const typeName = data.get('type');
-          const category = typeName.startsWith('Land') ? 'Land' : typeName.startsWith('Residential') || typeName === 'Apartments' || typeName.startsWith('Multifamily') ? 'Residential' : 'Commercial';
+          const category = propertyCategory(typeName);
           const propertyValues = { title: data.get('title'), description: data.get('description'), motivation: Number(data.get('motivation')), controlType: data.get('controlType'), category, subtype: typeName, address: data.get('address'), websiteUrl: normalizeWebsiteUrl(data.get('websiteUrl')), city: data.get('city')?.trim() || 'Pending', state: data.get('state')?.trim().toUpperCase() || 'SC', postalCode: data.get('postalCode')?.trim() || '00000', value: parseFormattedNumber(data.get('value')), debt: parseFormattedNumber(data.get('debt')), noi: parseFormattedNumber(data.get('noi')), zoning: data.get('zoning'), rent: parseFormattedNumber(data.get('rent')) || null, rentPeriod: data.get('rentPeriod'), acreage: parseFormattedNumber(data.get('acreage')) || null, squareFeet: parseFormattedNumber(data.get('squareFeet')) || null, bedrooms: isResidential ? Number(data.get('bedrooms')) || null : null, bathrooms: isResidential ? Number(data.get('bathrooms')) || null : null, loadingBayDoors: isCommercial ? Number(data.get('loadingBayDoors')) || null : null, rollUpDoors: isCommercial ? Number(data.get('rollUpDoors')) || null : null, tenantCount: isCommercial ? Number(data.get('tenantCount')) || null : null };
           const property = selectedProperty
             ? await updateProperty(selectedProperty.id, propertyValues)
@@ -1841,7 +1842,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
         <label className="full">Description<textarea name="description" rows="4" defaultValue={selectedProperty?.description || ''} placeholder="Describe the property and its notable features" /></label>
         <label>Motivation<select name="motivation" required defaultValue={String(selectedProperty?.motivation || 1)}>{motivationOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
         <label>Type of Control<select name="controlType" required defaultValue={selectedProperty?.controlType || 'owner'}>{controlTypeOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
-        <label>Property Type<select name="type" value={propertyType} onChange={(event) => setPropertyType(event.target.value)}><option>Commercial</option><option>Apartments</option><option>Multifamily 2–4 units</option><option>Residential</option><option>Residential · SFH</option><option>Residential · Townhome</option><option>Residential · Condo</option><option>Land · Residential</option><option>Land · Commercial</option><option>Land · Unrestricted</option></select></label>
+        <label>Property Type<select name="type" value={propertyType} onChange={(event) => setPropertyType(event.target.value)}>{!propertyTypes.includes(propertyType) && <option>{propertyType}</option>}{propertyTypes.map((type) => <option key={type}>{type}</option>)}</select></label>
         <label>Zoning<input name="zoning" defaultValue={selectedProperty?.zoning === '—' ? '' : selectedProperty?.zoning || ''} placeholder="C-2" /></label>
         <label className="full">Address<input name="address" required defaultValue={selectedProperty?.addressLine1 || selectedProperty?.address || ''} /></label>
         <label>City<input name="city" defaultValue={selectedProperty?.city || ''} /></label>

@@ -1,3 +1,5 @@
+import { propertyTypes } from './propertyTypes.js';
+
 const labels = {
   title: 'property name|property title|title',
   type: 'property type|type',
@@ -43,11 +45,6 @@ const numeric = (value) => {
   return match ? match[1].replace(/,/g, '') : '';
 };
 
-export const importPropertyTypes = [
-  'Commercial', 'Apartments', 'Multifamily 2–4 units', 'Residential', 'Residential · SFH',
-  'Residential · Townhome', 'Residential · Condo', 'Land · Residential', 'Land · Commercial', 'Land · Unrestricted',
-];
-
 export function parsePropertyPdf(text) {
   text = text.replace(/\r\n?/g, '\n').replace(/[^\S\n]+/g, ' ');
   const matches = [...text.matchAll(fieldsPattern)];
@@ -72,7 +69,7 @@ export function parsePropertyPdf(text) {
   const sameContact = Boolean(ownerName && contactName && ownerName.toLowerCase() === contactName.toLowerCase());
   const parcel = fields.parcel || (location?.[5] || '').replace(/^\s*[;,]\s*/, '');
   const type = fields.type || '';
-  let subtype = importPropertyTypes.find((option) => option.toLowerCase() === type.toLowerCase()) || '';
+  let subtype = propertyTypes.find((option) => option.toLowerCase() === type.toLowerCase()) || '';
   if (!subtype && /\bland\b/i.test(type) && /residential use/i.test(fields.description || '')) subtype = 'Land · Residential';
   const details = [
     fields.description,
