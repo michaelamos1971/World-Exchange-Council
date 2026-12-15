@@ -56,7 +56,7 @@ import { northAmerican1031Events } from './lib/northAmerican1031Events';
 import { EMPTY_PROPERTY_FILTERS, filterProperties, getPropertyState } from './lib/propertyFilters';
 import { isProfileComplete, toEditableProfile } from './lib/profile';
 import { applyPropertyToZanderEntry, calculateZanderBoots, isZanderPropertyAvailable, refreshZanderPropertyDetails, removeZanderSelfReference, removeZanderTable, updateZanderRelationship, zanderTableEquity } from './lib/zander';
-import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
+import { cancelRegistration, createCashPaperEntry, createEvent, createExchangeProposal, createHaveWantEntry, createPersonalPropertyServiceEntry, createProperty, createRegistration, deleteCashPaperEntry, deleteHaveWantEntry, deletePersonalPropertyServiceEntry, deleteUser, loadCashPaperEntries, loadEventBoardProperties, loadEventOfferProperties, loadEventPropertyIds, loadHaveWantEntries, loadMemberProperties, loadOfferMembers, loadPersonalPropertyServiceEntries, loadUsers, loadWorkspace, loadZanderBoards, saveZanderBoard, toEvent, updateCashPaperEntry, updateHaveWantEntry, updateOwnProfile, updatePersonalPropertyServiceEntry, updateProperty, updateUserProfile } from './lib/data';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 
 const navItems = [
@@ -272,7 +272,7 @@ function App() {
           </select></label>
         </section>}
         {managedEvent && active !== 'dashboard' && <div className="event-management-status" role="status">
-          <span>{active === 'offers' ? 'Managing (private offers are council-wide)' : 'Managing'} <strong>{managedEvent.title}</strong> · {managedEvent.date}</span>
+          <span>Managing <strong>{managedEvent.title}</strong> · {managedEvent.date}</span>
           <button type="button" className="button secondary" onClick={() => changeManagedEvent('')}>Clear event</button>
         </div>}
         {content}</div>
@@ -1689,15 +1689,68 @@ function UserMaintenance({ live, notify, currentUserId }) {
   </>;
 }
 
+const offerEventSections = [
+  { key: 'properties', title: 'Registered properties', load: loadEventOfferProperties },
+  {
+    key: 'cashPaper', title: 'Cash and Paper', load: loadCashPaperEntries,
+    describe: (entry) => (entry.instrument === 'cash' ? 'Cash' : 'Paper') + ' · ' + reportAmount(entry.amount),
+  },
+  {
+    key: 'haveWant', title: 'Have / Want', load: loadHaveWantEntries,
+    describe: (entry) => (entry.entryType === 'have' ? 'Have' : 'Want') + ' · ' + entry.description,
+  },
+  {
+    key: 'personal', title: 'Personal Property and Services', load: loadPersonalPropertyServiceEntries,
+    describe: (entry) => (entry.resourceType === 'personal_property' ? 'Personal Property' : 'Service') + ' · ' + reportAmount(entry.value),
+  },
+];
+
+const offerPropertyLabel = (property) => [property.eventDisplayCode, property.title].filter(Boolean).join(' · ');
+
+function EventOfferInventory({ event, sections, participants }) {
+  return <section className="offer-event-inventory" aria-label="Meeting or event resources">
+    <h3>{event.title} · {event.date}</h3>
+    {offerEventSections.map(({ key, title, describe }) => {
+      const result = sections?.[key];
+      const rows = result?.status === 'fulfilled' ? result.value : [];
+      return <details key={key} open={key === 'properties'}>
+        <summary>{title}{result?.status === 'fulfilled' ? ' (' + rows.length + ')' : ''}</summary>
+        {!result ? <p role="status">Loading…</p> : result.status === 'rejected' ? <p role="alert">Could not load {title.toLowerCase()}. {result.reason?.message}</p>
+          : rows.length ? <ul>{rows.map((entry) => <li key={entry.id}>
+            <strong>{describe ? describe(entry) : offerPropertyLabel(entry)}</strong>
+            <span>{eventName(participants, entry.userId || entry.ownerId, entry.name || entry.ownerName)}</span>
+            {entry.notes && <span>{entry.notes}</span>}
+          </li>)}</ul> : <p>No entries for this meeting or event.</p>}
+      </details>;
+    })}
+  </section>;
+}
+
 function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId, role, managedEvent, profileName, ownerEventNumber }) {
-  const offerableProperties = getOfferableProperties(properties, userId, live);
+  const offerEvent = type === 'offer' ? managedEvent : null;
+  const offerEventId = offerEvent?.id;
+  const offerParticipants = useEventParticipants(offerEventId, live, demoParticipants);
+  const [offerInventory, setOfferInventory] = useState(null);
+  const demoOfferSections = offerEvent && !live ? {
+    properties: { status: 'fulfilled', value: properties
+      .filter((property) => [...(offerEvent.selectedPropertyIds || []), ...(offerEvent.demoRegisteredPropertyIds || [])].includes(property.id))
+      .map((property) => ({ ...property, ownerId: property.ownerId || userId, ownerName: property.ownerName || profileName, canRequest: property.status !== 'Inactive' })) },
+    cashPaper: { status: 'fulfilled', value: [] },
+    haveWant: { status: 'fulfilled', value: [] },
+    personal: { status: 'fulfilled', value: [] },
+  } : null;
+  const offerSections = live
+    ? (offerInventory?.eventId === offerEventId ? offerInventory?.sections : null)
+    : demoOfferSections;
+  const eventOfferProperties = offerSections?.properties?.value || [];
+  const offerableProperties = getOfferableProperties(offerEvent ? eventOfferProperties : properties, userId, live || Boolean(offerEvent));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [propertyType, setPropertyType] = useState(selectedProperty?.type || 'Commercial');
-  const [offerMembers, setOfferMembers] = useState(live ? [] : registrations.slice(1).map((registration) => ({ id: `demo-${registration.number}`, name: registration.name })));
+  const [councilOfferMembers, setOfferMembers] = useState(live ? [] : registrations.slice(1).map((registration) => ({ id: `demo-${registration.number}`, name: registration.name })));
   const [offeredPropertyId, setOfferedPropertyId] = useState(offerableProperties[0]?.id || '');
   const [recipientId, setRecipientId] = useState('');
-  const [recipientProperties, setRecipientProperties] = useState([]);
+  const [councilRecipientProperties, setRecipientProperties] = useState([]);
   const [requestedPropertyId, setRequestedPropertyId] = useState('');
   const [recurrenceFrequency, setRecurrenceFrequency] = useState('none');
   const [recurrenceDayOfWeek, setRecurrenceDayOfWeek] = useState('1');
@@ -1707,33 +1760,57 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
   const [selectedRegistrationPropertyIds, setSelectedRegistrationPropertyIds] = useState(selectedEvent?.selectedPropertyIds || []);
   const isResidential = propertyType === 'Mobile Home' || propertyType === 'Residential' || propertyType.startsWith('Residential ·');
   const isCommercial = propertyType === 'Commercial';
-  const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId);
-  const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId);
+  const requestableProperties = eventOfferProperties.filter((property) => property.canRequest && property.ownerId !== userId);
+  const offerMembers = offerEvent ? [...new Map(requestableProperties.map((property) => [property.ownerId, {
+    id: property.ownerId,
+    name: eventName(offerParticipants, property.ownerId, property.ownerName || 'Council member'),
+  }])).values()] : councilOfferMembers;
+  const recipientProperties = offerEvent ? requestableProperties.filter((property) => property.ownerId === recipientId) : councilRecipientProperties;
+  const offeredProperty = offerableProperties.find((property) => property.id === offeredPropertyId) || (offeredPropertyId ? undefined : offerableProperties[0]);
+  const requestedProperty = recipientProperties.find((property) => property.id === requestedPropertyId) || (requestedPropertyId ? undefined : recipientProperties[0]);
   const registrationProperties = properties.filter((property) => !live || property.ownerId === userId);
   const { oursEquity, theirsEquity, boot: bootDifference, oursBoot, theirsBoot } = calculateOfferComparison(offeredProperty, requestedProperty);
 
   const toggleRegistrationProperty = (propertyId) => setSelectedRegistrationPropertyIds((selected) => selected.includes(propertyId) ? selected.filter((id) => id !== propertyId) : [...selected, propertyId]);
 
   useEffect(() => {
-    if (type !== 'offer' || !live) return;
-    loadOfferMembers().then(setOfferMembers).catch((loadError) => setError(loadError.message || 'Unable to load council members.'));
-  }, [type, live]);
+    if (!offerEventId || !live) return;
+    let current = true;
+    Promise.allSettled(offerEventSections.map(({ load }) => load(offerEventId))).then((results) => {
+      if (current) setOfferInventory({
+        eventId: offerEventId,
+        sections: Object.fromEntries(offerEventSections.map(({ key }, index) => [key, results[index]])),
+      });
+    });
+    return () => { current = false; };
+  }, [offerEventId, live]);
 
   useEffect(() => {
-    if (type !== 'offer' || !recipientId) {
+    if (type !== 'offer' || offerEventId || !live) return;
+    loadOfferMembers().then(setOfferMembers).catch((loadError) => setError(loadError.message || 'Unable to load council members.'));
+  }, [type, live, offerEventId]);
+
+  useEffect(() => {
+    if (type !== 'offer' || offerEventId || !recipientId) {
       setRecipientProperties([]);
       setRequestedPropertyId('');
       return;
     }
     if (live) {
-      loadMemberProperties(recipientId).then((items) => { setRecipientProperties(items); setRequestedPropertyId(items[0]?.id || ''); }).catch((loadError) => setError(loadError.message || 'Unable to load this member’s properties.'));
+      let current = true;
+      loadMemberProperties(recipientId).then((items) => {
+        if (current) { setRecipientProperties(items); setRequestedPropertyId(items[0]?.id || ''); }
+      }).catch((loadError) => {
+        if (current) setError(loadError.message || 'Unable to load this member’s properties.');
+      });
+      return () => { current = false; };
     } else {
-      const member = offerMembers.find((item) => item.id === recipientId);
+      const member = councilOfferMembers.find((item) => item.id === recipientId);
       const items = initialProperties.map((property, index) => ({ ...property, id: `${recipientId}-${index}`, title: `${member?.name || 'Member'} · ${property.title}` }));
       setRecipientProperties(items);
       setRequestedPropertyId(items[0]?.id || '');
     }
-  }, [type, live, recipientId]);
+  }, [type, live, recipientId, offerEventId, councilOfferMembers]);
 
   const applyRecurrenceDefaults = (startValue) => {
     if (!startValue) return;
@@ -1962,10 +2039,15 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     {(type === 'register' || (type === 'event-details' && eventRegistrationOpen)) && <form onSubmit={submit}><p className="eyebrow">{selectedEvent?.title || 'Council event'}</p><h2>{selectedEvent?.isRegistered ? 'Update property selections' : 'Register & select properties'}</h2><p>Select any of your properties you want presented at this meeting. You can return to this event later to add or remove properties.</p><div className="selection-toolbar"><strong>{selectedRegistrationPropertyIds.length} selected</strong><div><button type="button" onClick={() => setSelectedRegistrationPropertyIds(registrationProperties.map((property) => property.id))}>Select all</button><button type="button" onClick={() => setSelectedRegistrationPropertyIds([])}>Clear</button></div></div><div className="selection-list">{registrationProperties.map((property) => <label className={selectedRegistrationPropertyIds.includes(property.id) ? 'selected' : ''} key={property.id}><input type="checkbox" checked={selectedRegistrationPropertyIds.includes(property.id)} onChange={() => toggleRegistrationProperty(property.id)} /><span><strong>{property.title}</strong><small>{property.type} · {money(property.value - property.debt)} equity · {property.status}</small></span></label>)}</div>{!registrationProperties.length && <div className="selection-empty">You do not have any properties registered to your account. You may still register for the meeting.</div>}<div className="payment-summary"><span>Registration</span><strong>{selectedEvent?.price ? money(selectedEvent.price) : 'Free'}</strong><small>{selectedEvent?.price ? 'Payment integration is the next production step.' : 'Registration will be confirmed immediately.'}</small></div><div className="modal-actions"><button type="button" className="button secondary" onClick={() => type === 'event-details' ? setEventRegistrationOpen(false) : onClose()}>{type === 'event-details' ? 'Back to event' : 'Cancel'}</button><button className="button primary" disabled={busy}>{busy ? 'Saving…' : selectedEvent?.isRegistered ? 'Save property selections' : selectedEvent?.price ? 'Save pending registration' : 'Confirm registration'}</button></div></form>}
     {type === 'offer' && <form className="offer-builder" onSubmit={submit}>
       <p className="eyebrow">Private negotiation</p><h2>Initiate exchange offer</h2><p>Only the parties to this exchange and administrators can view these terms.</p>
+      {offerEvent && <EventOfferInventory key={offerEventId} event={offerEvent} sections={offerSections} participants={offerParticipants} />}
       <div className="form-grid">
-        <label>Your property<select value={offeredPropertyId} onChange={(event) => setOfferedPropertyId(event.target.value)} required disabled={!offerableProperties.length}><option value="" disabled>{offerableProperties.length ? 'Select your property' : 'No properties registered to your account'}</option>{offerableProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>
-        <label>Other party<select value={recipientId} onChange={(event) => setRecipientId(event.target.value)} required><option value="" disabled>Select a council member</option>{offerMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>
-        {recipientId && <label className="full">Other party property<select value={requestedPropertyId} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{property.title}</option>)}</select></label>}
+        <label>Your property<select value={offeredProperty?.id || ''} onChange={(event) => setOfferedPropertyId(event.target.value)} required disabled={!offerableProperties.length}><option value="" disabled>{offerableProperties.length ? 'Select your property' : offerEvent ? 'No properties of yours available for this event' : 'No properties registered to your account'}</option>{offerableProperties.map((property) => <option key={property.id} value={property.id}>{offerPropertyLabel(property)}</option>)}</select></label>
+        <label>Other party<select value={recipientId} onChange={(event) => {
+          setRecipientId(event.target.value);
+          setRequestedPropertyId('');
+          setRecipientProperties([]);
+        }} required disabled={Boolean(offerEvent && !offerMembers.length)}><option value="" disabled>{offerEvent && !offerMembers.length ? 'No counterparties available for this event' : 'Select a council member'}</option>{offerMembers.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}</select></label>
+        {recipientId && <label className="full">Other party property<select value={requestedProperty?.id || ''} onChange={(event) => setRequestedPropertyId(event.target.value)} required><option value="" disabled>{recipientProperties.length ? 'Select their property' : 'No properties available'}</option>{recipientProperties.map((property) => <option key={property.id} value={property.id}>{offerPropertyLabel(property)}</option>)}</select></label>}
       </div>
       <div className="offer-comparison"><div className="offer-grid-heading" /><div className="offer-grid-heading">Ours</div><div className="offer-grid-heading">Theirs</div><span>Value</span><strong>{offeredProperty ? money(offeredProperty.value) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.value) : '—'}</strong><span>Debt</span><strong>{offeredProperty ? money(offeredProperty.debt) : '—'}</strong><strong>{requestedProperty ? money(requestedProperty.debt) : '—'}</strong><span>Equity</span><strong>{offeredProperty ? money(oursEquity) : '—'}</strong><strong>{requestedProperty ? money(theirsEquity) : '—'}</strong><span>Boot</span><strong>{offeredProperty && requestedProperty ? money(oursBoot) : '—'}</strong><strong>{offeredProperty && requestedProperty ? money(theirsBoot) : '—'}</strong><span>Notes</span><label><textarea name="oursNotes" aria-label="Notes about our property" placeholder="Add notes about our property" /></label><label><textarea name="theirsNotes" aria-label="Notes about their property" placeholder="Add notes about their property" /></label></div>
       {error && <div className="modal-global-error">{error}</div>}

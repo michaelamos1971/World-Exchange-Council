@@ -302,14 +302,24 @@ const toCashPaperEntry = (row) => ({
   notes: row.notes || '',
 });
 
+async function loadAllRows(queryPage) {
+  const rows = [];
+  const pageSize = 500;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await queryPage().range(offset, offset + pageSize - 1);
+    if (error) throw error;
+    rows.push(...data);
+    if (data.length < pageSize) return rows;
+  }
+}
+
 export async function loadCashPaperEntries(eventId) {
-  const { data, error } = await supabase
+  const data = await loadAllRows(() => supabase
     .from('cash_paper_entries')
     .select('id, event_id, user_id, name_snapshot, amount, instrument, notes')
     .eq('event_id', eventId)
-    .order('id', { ascending: true });
-  if (error) throw error;
-  return (data || []).map(toCashPaperEntry);
+    .order('id', { ascending: true }));
+  return data.map(toCashPaperEntry);
 }
 
 export async function createCashPaperEntry(adminUserId, eventId, values) {
@@ -351,13 +361,12 @@ const toPersonalPropertyServiceEntry = (row) => ({
 const personalPropertyServiceSelect = 'id, event_id, user_id, name_snapshot, value, resource_type, notes';
 
 export async function loadPersonalPropertyServiceEntries(eventId) {
-  const { data, error } = await supabase
+  const data = await loadAllRows(() => supabase
     .from('personal_property_service_entries')
     .select(personalPropertyServiceSelect)
     .eq('event_id', eventId)
-    .order('id', { ascending: true });
-  if (error) throw error;
-  return (data || []).map(toPersonalPropertyServiceEntry);
+    .order('id', { ascending: true }));
+  return data.map(toPersonalPropertyServiceEntry);
 }
 
 export async function createPersonalPropertyServiceEntry(adminUserId, eventId, values) {
@@ -399,13 +408,31 @@ const toHaveWantEntry = (row) => ({
 const haveWantSelect = 'id, event_id, user_id, name_snapshot, description, entry_type, notes';
 
 export async function loadHaveWantEntries(eventId) {
-  const { data, error } = await supabase
+  const data = await loadAllRows(() => supabase
     .from('have_want_entries')
     .select(haveWantSelect)
     .eq('event_id', eventId)
-    .order('id', { ascending: true });
-  if (error) throw error;
-  return (data || []).map(toHaveWantEntry);
+    .order('id', { ascending: true }));
+  return data.map(toHaveWantEntry);
+}
+
+export async function loadEventOfferProperties(eventId) {
+  const rows = await loadAllRows(() => supabase.from('event_properties')
+    .select('id, display_code, property:properties!event_properties_property_id_fkey!inner(id, owner_id, title, market_value, debt, status, owner:profiles!properties_owner_id_fkey(full_name, is_active))')
+    .eq('event_id', eventId)
+    .is('removed_at', null)
+    .order('display_code')
+    .order('id'));
+  return rows.map(({ display_code, property }) => ({
+    id: property.id,
+    eventDisplayCode: display_code,
+    ownerId: property.owner_id,
+    ownerName: property.owner?.full_name,
+    title: property.title,
+    value: Number(property.market_value),
+    debt: Number(property.debt),
+    canRequest: property.owner?.is_active === true && property.status !== 'inactive',
+  }));
 }
 
 export async function createHaveWantEntry(adminUserId, eventId, values) {
