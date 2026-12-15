@@ -299,3 +299,5 @@ main { grid-column: 2; min-width: 0; }
 .button.secondary.zander-remove { color: #932f2a; border-color: #d2a29c; }
 
 .zander-boot-note { margin: 0; padding: 7px 9px; background: var(--paper); color: var(--teal); font-size: 11px; }
+
+.board-report-trailing { margin-inline-start: auto; }

@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { loadEventAttendeeEmails } from '../lib/data';
 
-export default function BoardReportActions({ title, event, makeTables, disabled, live }) {
+export default function BoardReportActions({ title, event, makeTables, disabled, live, trailingAction }) {
   const [pdfBusy, setPdfBusy] = useState(false);
   const [emailBusy, setEmailBusy] = useState(false);
   const [recipients, setRecipients] = useState(null);
@@ -58,6 +58,7 @@ export default function BoardReportActions({ title, event, makeTables, disabled,
     <div className="board-report-actions">
       <button className="button secondary" type="button" disabled={busy} onClick={download}>{pdfBusy ? 'Creating PDF…' : 'Download PDF'}</button>
       {live && <button className="button secondary" type="button" disabled={busy} onClick={prepareEmail}>{emailBusy ? 'Loading attendees…' : 'Email registered attendees'}</button>}
+      {trailingAction && <div className="board-report-trailing">{trailingAction}</div>}
     </div>
     {error && <p role="alert">{error}</p>}
     {recipients?.length === 0 && <p role="status">No confirmed attendees with email addresses were found for this event.</p>}

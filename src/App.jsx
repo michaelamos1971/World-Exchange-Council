@@ -1317,7 +1317,7 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
       eyebrow="Exchange meeting worksheet"
       title="Zander board"
       copy={isAdmin ? "Save separate property boards and reports for each meeting or event." : "Revisit saved Zander boards for meetings and events you attended."}
-      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!boardReady || !selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!boardReady || !selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
+      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!boardReady || !selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button primary" disabled={!boardReady || !selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
     />
     <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={switchEvent} loading={loading || saving} />
     {boardReady && <section className="zander-board-manager" aria-label="Saved Zander boards">
@@ -1333,9 +1333,10 @@ function ZanderBoard({ demoBoards, properties, events, role, live, adminUserId, 
         {(!savedBoard || dirty) && <small>Save this board before starting another or preparing a report.</small>}
       </>}
     </section>}
-    {isAdmin && boardReady && savedBoard && <BoardReportActions key={savedBoard.id} title={savedBoard.name}
+    {isAdmin && boardReady && <BoardReportActions key={savedBoard?.id || selectedEventId} title={savedBoard?.name || boardName || "Zander board"}
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
-      disabled={dirty || saving} makeTables={makeZanderReport} />}
+      disabled={!savedBoard || dirty || saving} makeTables={makeZanderReport}
+      trailingAction={<button type="button" className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button>} />}
     {error && <div className="error-banner"><strong>Zander board needs attention.</strong><span>{error}</span></div>}
     {boardReady && (isAdmin || savedBoard) ? <>
     <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
