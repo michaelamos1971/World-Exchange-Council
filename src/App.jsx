@@ -108,7 +108,7 @@ const registrations = [
   { number: 4, name: 'Michael Foster', email: 'michael@example.com', properties: '4A', payment: 'Comp', attendance: false },
 ];
 const demoParticipants = new Map([['e1', new Map([
-  ...registrations.map((item) => ['demo-' + item.number, { name: item.name, number: item.number }]),
+  ...registrations.map((item) => ['demo-' + item.number, { name: item.name, number: item.number, worksheetEligible: true }]),
   ['demo', { name: registrations[0].name, number: registrations[0].number }],
 ])]]);
 
@@ -585,8 +585,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
-  const { participants } = participantLookup;
-  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const { participants, users } = participantLookup;
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyCashPaperDraft);
   const [loadedEventId, setLoadedEventId] = useState(null);
@@ -604,11 +603,6 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
   useEffect(() => {
     if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
   }, [availableEvents, selectedEventId]);
-
-  useEffect(() => {
-    if (!live || !isAdmin) return;
-    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
-  }, [live, isAdmin]);
 
   useEffect(() => {
     setEditingId(null);
@@ -640,11 +634,15 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
 
   const saveDraft = async (nextDraft) => {
     if (!isAdmin || !selectedEventId || !isCashPaperDraftComplete(nextDraft) || saving) return;
+    const selectedUser = users.find((user) => user.id === nextDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === nextDraft.userId);
-      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...nextDraft, name: selectedUser.fullName };
       const entry = live
         ? await createCashPaperEntry(adminUserId, selectedEventId, values)
         : { id: String(Number(entries[entries.length - 1]?.id || 0) + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, amount: Number(nextDraft.amount), instrument: nextDraft.instrument, notes: nextDraft.notes.trim() };
@@ -677,14 +675,18 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
 
   const saveEdit = async () => {
     if (!isCashPaperDraftComplete(editDraft) || updating) {
-      if (!isCashPaperDraftComplete(editDraft)) setError('Choose a user, enter an amount greater than zero, and select Cash or Paper.');
+      if (!isCashPaperDraftComplete(editDraft)) setError('Choose a registered participant, enter an amount greater than zero, and select Cash or Paper.');
+      return;
+    }
+    const selectedUser = users.find((user) => user.id === editDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
       return;
     }
     setUpdating(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === editDraft.userId);
-      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...editDraft, name: selectedUser.fullName };
       const updatedEntry = live
         ? await updateCashPaperEntry(editingId, values)
         : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, amount: Number(editDraft.amount), instrument: editDraft.instrument, notes: editDraft.notes.trim() };
@@ -715,7 +717,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={users.some((user) => user.id === editDraft.userId) ? editDraft.userId : ""} disabled={updating || participantLookup.loading || !users.length} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}><option value="" disabled>Select a registered participant</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Amount for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.amount} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, amount: event.target.value }))} /></label></td>
             <td><select aria-label={`Cash or Paper for entry ${entry.id}`} value={editDraft.instrument} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, instrument: event.target.value }))}><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
@@ -725,7 +727,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent })
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label="User name" value={users.some((user) => user.id === draft.userId) ? draft.userId : ""} disabled={saving || editingId !== null || loading || participantLookup.loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{participantLookup.loading ? 'Loading participants…' : users.length ? 'Select a registered participant' : 'No registered participants'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.amount} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('amount', event.target.value)} /></label></td>
             <td><select aria-label="Cash or Paper" value={draft.instrument} disabled={saving || editingId !== null} onChange={(event) => updateDraft('instrument', event.target.value)}><option value="" disabled>Select one</option><option value="cash">Cash</option><option value="paper">Paper</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
@@ -743,8 +745,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
-  const { participants } = participantLookup;
-  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const { participants, users } = participantLookup;
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyHaveWantDraft);
   const [loadedEventId, setLoadedEventId] = useState(null);
@@ -762,11 +763,6 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   useEffect(() => {
     if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
   }, [availableEvents, selectedEventId]);
-
-  useEffect(() => {
-    if (!live || !isAdmin) return;
-    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
-  }, [live, isAdmin]);
 
   useEffect(() => {
     setEditingId(null);
@@ -798,11 +794,15 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
 
   const saveDraft = async (nextDraft) => {
     if (!isAdmin || !selectedEventId || !isHaveWantDraftComplete(nextDraft) || saving) return;
+    const selectedUser = users.find((user) => user.id === nextDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === nextDraft.userId);
-      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...nextDraft, name: selectedUser.fullName };
       const entry = live
         ? await createHaveWantEntry(adminUserId, selectedEventId, values)
         : { id: String(Number(entries[entries.length - 1]?.id || 0) + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, description: nextDraft.description.trim(), entryType: nextDraft.entryType, notes: nextDraft.notes.trim() };
@@ -833,14 +833,18 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
 
   const saveEdit = async () => {
     if (!isHaveWantDraftComplete(editDraft) || updating) {
-      if (!isHaveWantDraftComplete(editDraft)) setError('Choose a user, enter a description, and select Have or Want.');
+      if (!isHaveWantDraftComplete(editDraft)) setError('Choose a registered participant, enter a description, and select Have or Want.');
+      return;
+    }
+    const selectedUser = users.find((user) => user.id === editDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
       return;
     }
     setUpdating(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === editDraft.userId);
-      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...editDraft, name: selectedUser.fullName };
       const updatedEntry = live
         ? await updateHaveWantEntry(editingId, values)
         : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, description: editDraft.description.trim(), entryType: editDraft.entryType, notes: editDraft.notes.trim() };
@@ -871,7 +875,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={users.some((user) => user.id === editDraft.userId) ? editDraft.userId : ""} disabled={updating || participantLookup.loading || !users.length} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}><option value="" disabled>Select a registered participant</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><input aria-label={`Description for entry ${entry.id}`} type="text" value={editDraft.description} disabled={updating} placeholder="What is available or wanted?" onChange={(event) => setEditDraft((current) => ({ ...current, description: event.target.value }))} /></td>
             <td><select aria-label={`Have or Want for entry ${entry.id}`} value={editDraft.entryType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, entryType: event.target.value }))}><option value="have">Have</option><option value="want">Want</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Add notes (optional)" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
@@ -881,7 +885,7 @@ function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label="User name" value={users.some((user) => user.id === draft.userId) ? draft.userId : ""} disabled={saving || editingId !== null || loading || participantLookup.loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{participantLookup.loading ? 'Loading participants…' : users.length ? 'Select a registered participant' : 'No registered participants'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><input aria-label="Description" type="text" value={draft.description} disabled={saving || editingId !== null} placeholder="What is available or wanted?" onChange={(event) => updateDraft('description', event.target.value)} /></td>
             <td><select aria-label="Have or Want" value={draft.entryType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('entryType', event.target.value)}><option value="" disabled>Select one</option><option value="have">Have</option><option value="want">Want</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Add notes (optional)" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>
@@ -899,8 +903,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const participantLookup = useWorksheetParticipants(selectedEventId, live, role, demoParticipants);
-  const { participants } = participantLookup;
-  const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
+  const { participants, users } = participantLookup;
   const [entries, setEntries] = useState([]);
   const [draft, setDraft] = useState(emptyPersonalPropertyServiceDraft);
   const [loadedEventId, setLoadedEventId] = useState(null);
@@ -918,11 +921,6 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
   useEffect(() => {
     if (!availableEvents.some((event) => event.id === selectedEventId)) setSelectedEventId(availableEvents[0]?.id || '');
   }, [availableEvents, selectedEventId]);
-
-  useEffect(() => {
-    if (!live || !isAdmin) return;
-    loadUsers().then((loadedUsers) => setUsers(loadedUsers.filter((user) => user.isActive))).catch((loadError) => setError(loadError.message || 'Unable to load council users.'));
-  }, [live, isAdmin]);
 
   useEffect(() => {
     setEditingId(null);
@@ -954,11 +952,15 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
 
   const saveDraft = async (nextDraft) => {
     if (!isAdmin || !selectedEventId || !isPersonalPropertyServiceDraftComplete(nextDraft) || saving) return;
+    const selectedUser = users.find((user) => user.id === nextDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
+      return;
+    }
     setSaving(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === nextDraft.userId);
-      const values = { ...nextDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...nextDraft, name: selectedUser.fullName };
       const entry = live
         ? await createPersonalPropertyServiceEntry(adminUserId, selectedEventId, values)
         : { id: String(Number(entries[entries.length - 1]?.id || 0) + 1), eventId: selectedEventId, userId: nextDraft.userId, name: values.name, value: Number(nextDraft.value), resourceType: nextDraft.resourceType, notes: nextDraft.notes.trim() };
@@ -989,14 +991,18 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
 
   const saveEdit = async () => {
     if (!isPersonalPropertyServiceDraftComplete(editDraft) || updating) {
-      if (!isPersonalPropertyServiceDraftComplete(editDraft)) setError('Choose a user, enter a value greater than zero, and select Personal Property or Service.');
+      if (!isPersonalPropertyServiceDraftComplete(editDraft)) setError('Choose a registered participant, enter a value greater than zero, and select Personal Property or Service.');
+      return;
+    }
+    const selectedUser = users.find((user) => user.id === editDraft.userId);
+    if (!selectedUser) {
+      setError('Choose a participant registered for this meeting or event.');
       return;
     }
     setUpdating(true);
     setError('');
     try {
-      const selectedUser = users.find((user) => user.id === editDraft.userId);
-      const values = { ...editDraft, name: selectedUser?.fullName || 'Council member' };
+      const values = { ...editDraft, name: selectedUser.fullName };
       const updatedEntry = live
         ? await updatePersonalPropertyServiceEntry(editingId, values)
         : { id: editingId, eventId: selectedEventId, userId: editDraft.userId, name: values.name, value: Number(editDraft.value), resourceType: editDraft.resourceType, notes: editDraft.notes.trim() };
@@ -1027,7 +1033,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
         <tbody>
           {entries.map((entry) => isAdmin && editingId === entry.id ? <tr className="cash-paper-entry-row cash-paper-edit-row" key={entry.id}>
             <td><span className="number-chip">{entry.id}</span></td>
-            <td><select aria-label={`User name for entry ${entry.id}`} value={editDraft.userId} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label={`User name for entry ${entry.id}`} value={users.some((user) => user.id === editDraft.userId) ? editDraft.userId : ""} disabled={updating || participantLookup.loading || !users.length} onChange={(event) => setEditDraft((current) => ({ ...current, userId: event.target.value }))}><option value="" disabled>Select a registered participant</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label={`Value for entry ${entry.id}`} type="number" min="0.01" step="0.01" inputMode="decimal" value={editDraft.value} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, value: event.target.value }))} /></label></td>
             <td><select aria-label={`Personal Property or Service for entry ${entry.id}`} value={editDraft.resourceType} disabled={updating} onChange={(event) => setEditDraft((current) => ({ ...current, resourceType: event.target.value }))}><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
             <td><input aria-label={`Notes for entry ${entry.id}`} type="text" value={editDraft.notes} disabled={updating} placeholder="Describe the property or service" onChange={(event) => setEditDraft((current) => ({ ...current, notes: event.target.value }))} /></td>
@@ -1037,7 +1043,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role, man
           </tr>)}
           {isAdmin && selectedEventId && <tr className="cash-paper-entry-row">
             <td><span className="new-row-id">{saving ? 'Saving…' : 'New'}</span></td>
-            <td><select aria-label="User name" value={draft.userId} disabled={saving || editingId !== null || loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{loading ? 'Loading users…' : users.length ? 'Select a user' : 'No users available'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
+            <td><select aria-label="User name" value={users.some((user) => user.id === draft.userId) ? draft.userId : ""} disabled={saving || editingId !== null || loading || participantLookup.loading || !users.length} onChange={(event) => updateDraft('userId', event.target.value)}><option value="" disabled>{participantLookup.loading ? 'Loading participants…' : users.length ? 'Select a registered participant' : 'No registered participants'}</option>{users.map((user) => <option key={user.id} value={user.id}>{eventName(participants, user.id, user.fullName)}</option>)}</select></td>
             <td><label className="cash-paper-amount"><span>$</span><input aria-label="Value" type="number" min="0.01" step="0.01" inputMode="decimal" value={draft.value} disabled={saving || editingId !== null} placeholder="0.00" onChange={(event) => updateDraft('value', event.target.value)} /></label></td>
             <td><select aria-label="Personal Property or Service" value={draft.resourceType} disabled={saving || editingId !== null} onChange={(event) => updateDraft('resourceType', event.target.value)}><option value="" disabled>Select one</option><option value="personal_property">Personal Property</option><option value="service">Service</option></select></td>
             <td><input aria-label="Notes" type="text" value={draft.notes} disabled={saving || editingId !== null} placeholder="Describe the property or service" onChange={(event) => updateDraft('notes', event.target.value)} onBlur={() => saveDraft(draft)} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }} /></td>

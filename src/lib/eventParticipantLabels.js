@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from './supabase';
+import { isActiveEventRegistration } from './registration';
 
 const empty = new Map();
 
@@ -19,14 +20,18 @@ async function loadParticipants(eventId, worksheetAdmin) {
   for (let offset = 0; ; offset += 500) {
     const query = worksheetAdmin
       ? supabase.from('event_registrations')
-        .select('user_id, participant_number, profile:profiles!event_registrations_user_id_fkey(full_name)')
+        .select('user_id, participant_number, status, profile:profiles!event_registrations_user_id_fkey(full_name, is_active)')
         .eq('event_id', eventId)
       : supabase.rpc('get_event_participant_labels', { p_event_id: eventId });
     const { data, error } = await query.order('user_id').range(offset, offset + 499);
     if (error) throw error;
     const rows = data || [];
     for (const row of rows) {
-      participants.set(row.user_id, { name: row.profile?.full_name || row.full_name, number: row.participant_number });
+      participants.set(row.user_id, {
+        name: row.profile?.full_name || row.full_name,
+        number: row.participant_number,
+        worksheetEligible: worksheetAdmin && row.profile?.is_active === true && isActiveEventRegistration(row.status),
+      });
     }
     if (rows.length < 500) return participants;
   }
@@ -67,5 +72,10 @@ export function useEventParticipants(eventId, live, demoParticipants) {
 }
 
 export function useWorksheetParticipants(eventId, live, role, demoParticipants) {
-  return useParticipantLookup(eventId, live, demoParticipants, role === 'admin');
+  const lookup = useParticipantLookup(eventId, live, demoParticipants, role === 'admin');
+  const users = [...lookup.participants]
+    .filter(([, participant]) => participant.worksheetEligible)
+    .map(([id, participant]) => ({ id, fullName: participant.name || 'Council member', number: participant.number }))
+    .sort((a, b) => (a.number ?? Infinity) - (b.number ?? Infinity) || a.fullName.localeCompare(b.fullName));
+  return { ...lookup, users };
 }
