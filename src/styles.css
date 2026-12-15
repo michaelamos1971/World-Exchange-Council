@@ -271,3 +271,12 @@ main { grid-column: 2; min-width: 0; }
 .property-contact-links a { color: var(--teal); }
 .property-contact form { margin-top: 12px; }
 .property-contact form .button { margin-top: 10px; }
+
+.event-management-control, .event-management-status, .managed-event-overview { margin-bottom: 18px; padding: 16px; }
+.event-management-control, .event-management-status { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); }
+.event-management-control h2, .managed-event-overview h2 { margin: 0; font-size: 18px; }
+.event-management-control p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+.event-management-control label { display: grid; gap: 5px; font-size: 12px; font-weight: 700; flex: 0 1 360px; min-width: 0; }
+.event-management-control select { width: 100%; min-height: 38px; color: var(--ink); background: white; border: 1px solid var(--line); border-radius: 6px; padding: 0 8px; }
+.event-management-status { padding: 10px 14px; font-size: 13px; }
+.managed-event-overview .hero-actions { flex-wrap: wrap; }

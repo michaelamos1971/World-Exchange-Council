@@ -606,3 +606,19 @@ export async function savePropertyListingContact(propertyId, contact) {
   });
   if (error) throw error;
 }
+
+export async function loadEventOperationsRoster(eventId) {
+  const { data, error } = await supabase.from('event_registrations')
+    .select('id, participant_number, status, amount_paid, profile:profiles!event_registrations_user_id_fkey(full_name)')
+    .eq('event_id', eventId)
+    .order('participant_number');
+  if (error) throw error;
+  const dollars = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+  return data.map((row) => ({
+    id: row.id,
+    number: row.participant_number,
+    name: row.profile?.full_name || 'Council member',
+    status: ({ pending_payment: 'Pending payment', registered: 'Registered', attended: 'Attended', cancelled: 'Cancelled', no_show: 'No show' })[row.status] || row.status,
+    payment: dollars.format(Number(row.amount_paid || 0)),
+  }));
+}

@@ -1,3 +1,4 @@
+import ManagedEventRoster from './components/ManagedEventRoster';
 import PropertyContact from './components/PropertyContact';
 import PropertyPdfImport from './components/PropertyPdfImport';
 import BoardReportActions from './components/BoardReportActions';
@@ -41,6 +42,7 @@ import {
 import { emptyCashPaperDraft, isCashPaperDraftComplete } from './lib/cashPaper';
 import { emptyHaveWantDraft, isHaveWantDraftComplete } from './lib/haveWant';
 import { boardEventsForRole } from './lib/boardEvents';
+import { manageableEvents, readManagedEventId, resolveManagedEvent, writeManagedEventId } from './lib/managedEvent';
 import { calendarDateKey, calendarMonthDays, eventDate, eventsByCalendarDate, monthLabel } from './lib/eventCalendar';
 import { expandEventOccurrences, recurrenceDays, recurrenceWeeks } from './lib/recurrence';
 import { getRegisteredUpcomingEvents } from './lib/registration';
@@ -156,6 +158,24 @@ function App() {
   const [profileName, setProfileName] = useState(isSupabaseConfigured ? '' : 'Jordan Ellis');
   const [profile, setProfile] = useState(isSupabaseConfigured ? null : toEditableProfile({ id: 'demo', full_name: 'Jordan Ellis', city: 'Anderson', state: 'SC' }, { id: 'demo', email: 'jordan@example.com' }));
   const [dataError, setDataError] = useState('');
+  const [managedSelection, setManagedSelection] = useState(null);
+  const accountId = session?.user?.id;
+
+  useEffect(() => {
+    setManagedSelection(accountId ? { accountId, eventId: readManagedEventId(window.localStorage, accountId) } : null);
+  }, [accountId]);
+
+  const managedEvent = resolveManagedEvent(events, role,
+    managedSelection?.accountId === accountId ? managedSelection?.eventId : '');
+  const managedEvents = managedEvent ? [managedEvent] : events;
+  const managementKey = managedEvent?.id || 'all-events';
+
+  function changeManagedEvent(eventId) {
+    if (role !== 'admin' || !accountId) return;
+    const next = resolveManagedEvent(events, role, eventId);
+    setManagedSelection({ accountId, eventId: next?.id || '' });
+    writeManagedEventId(window.localStorage, accountId, next?.id || '');
+  }
 
   useEffect(() => {
     if (!isSupabaseConfigured) return undefined;
@@ -190,15 +210,15 @@ function App() {
   };
 
   const content = {
-    dashboard: <Dashboard events={events} properties={properties} offers={offers} onNavigate={selectPage} onOpenEvent={(event) => setModal({ type: 'event-details', event })} profileName={profileName} />,
-    events: <Events events={events} setEvents={setEvents} properties={properties} role={role} setModal={setModal} notify={notify} live={isSupabaseConfigured} />,
-    properties: <Properties properties={properties} events={events} setModal={setModal} live={isSupabaseConfigured} role={role} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
+    dashboard: <Dashboard managedEvent={managedEvent} events={events} properties={properties} offers={offers} onNavigate={selectPage} onOpenEvent={(event) => setModal({ type: 'event-details', event })} profileName={profileName} />,
+    events: <Events key={managementKey} events={managedEvents} managedEvent={managedEvent} role={role} setModal={setModal} />,
+    properties: <Properties properties={properties} events={events} managedEvent={managedEvent} setModal={setModal} live={isSupabaseConfigured} role={role} currentUserId={session?.user?.id || 'demo'} currentUserName={profileName} />,
     offers: <Offers offers={offers} setOffers={setOffers} setModal={setModal} notify={notify} />,
-    'cash-paper': <CashAndPaper live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
-    'have-want': <HaveWant live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
-    'personal-property-services': <PersonalPropertyServices live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={events} role={role} />,
-    zander: <ZanderBoard board={board} setBoard={setBoard} properties={properties} events={events} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
-    admin: role === 'admin' ? <Admin events={events} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} currentUserId={session?.user?.id} /> : null,
+    'cash-paper': <CashAndPaper key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
+    'have-want': <HaveWant key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
+    'personal-property-services': <PersonalPropertyServices key={managementKey} live={isSupabaseConfigured} notify={notify} adminUserId={session?.user?.id || 'demo'} events={managedEvents} managedEvent={managedEvent} role={role} />,
+    zander: <ZanderBoard key={managementKey} board={board} setBoard={setBoard} properties={properties} events={managedEvents} managedEvent={managedEvent} role={role} live={isSupabaseConfigured} adminUserId={session?.user?.id || 'demo'} notify={notify} />,
+    admin: role === 'admin' ? <Admin events={events} managedEvent={managedEvent} onOpenEvent={(event) => setModal({ type: 'event-details', event })} setEvents={setEvents} live={isSupabaseConfigured} notify={notify} currentUserId={session?.user?.id} /> : null,
   }[active];
 
   if (session === undefined) return <LoadingScreen />;
@@ -237,12 +257,23 @@ function App() {
             <button className="icon-button" aria-label="Sign out" onClick={() => isSupabaseConfigured && supabase.auth.signOut()}><LogOut size={19} /></button>
           </div>
         </header>
-        <div className="page-content">{dataError && <div className="error-banner"><strong>Database connection needs attention.</strong><span>{dataError}</span></div>}{content}</div>
+        <div className="page-content">{dataError && <div className="error-banner"><strong>Database connection needs attention.</strong><span>{dataError}</span></div>}{role === 'admin' && active === 'dashboard' && <section className="event-management-control">
+          <div><h2>Managing event</h2><p>Choose a council meeting or event to filter the calendar, properties and event boards. Private offers and user maintenance are council-wide.</p></div>
+          <label>Meeting or event<select value={managedEvent?.id || ''} onChange={(event) => changeManagedEvent(event.target.value)}>
+            <option value="">All meetings and events</option>
+            {manageableEvents(events).map((event) => <option key={event.id} value={event.id}>{event.title} · {event.date}</option>)}
+          </select></label>
+        </section>}
+        {managedEvent && active !== 'dashboard' && <div className="event-management-status" role="status">
+          <span>{active === 'offers' ? 'Managing (private offers are council-wide)' : 'Managing'} <strong>{managedEvent.title}</strong> · {managedEvent.date}</span>
+          <button type="button" className="button secondary" onClick={() => changeManagedEvent('')}>Clear event</button>
+        </div>}
+        {content}</div>
       </main>
 
       {mobileNav && <button className="scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
       {modal && (modal === 'property-import'
-        ? role === 'admin' && <PropertyPdfImport events={events} live={isSupabaseConfigured} notify={notify} onClose={() => setModal(null)}
+        ? role === 'admin' && <PropertyPdfImport events={managedEvents} defaultEventId={managedEvent?.id} live={isSupabaseConfigured} notify={notify} onClose={() => setModal(null)}
             demoMembers={registrations.map((member, index) => ({ id: index === 0 ? 'demo' : 'demo-' + member.number, fullName: member.name, email: member.email }))}
             onImported={(property, eventId) => {
               setProperties((current) => [property, ...current.filter((item) => item.id !== property.id)]);
@@ -258,7 +289,7 @@ function App() {
             }} />
         : typeof modal === 'object' && modal.type === 'profile'
         ? <ProfileModal profile={profile || toEditableProfile({}, session.user)} role={role} live={isSupabaseConfigured} userId={session.user.id} onClose={() => setModal(null)} onSave={(savedProfile) => { setProfile(savedProfile); setProfileName(savedProfile.fullName); }} notify={notify} />
-        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} />)}
+        : <Modal type={typeof modal === 'string' ? modal : modal.type} selectedEvent={typeof modal === 'object' && modal.event ? events.find((event) => event.id === modal.event.id) || modal.event : null} selectedProperty={typeof modal === 'object' && modal.property ? properties.find((property) => property.id === modal.property.id) || modal.property : null} onClose={() => setModal(null)} properties={properties} setProperties={setProperties} events={events} setEvents={setEvents} offers={offers} setOffers={setOffers} notify={notify} live={isSupabaseConfigured} userId={session.user.id} role={role} managedEvent={managedEvent} />)}
       {toast && <div className="toast"><Check size={18} />{toast}</div>}
     </div>
   );
@@ -302,15 +333,24 @@ function PageHeading({ eyebrow, title, copy, action }) {
   return <div className="page-heading"><div><p className="eyebrow">{eyebrow}</p><h1>{title}</h1><p>{copy}</p></div>{action}</div>;
 }
 
-function EventBoardSelector({ events, role, selectedEventId, onChange, loading = false }) {
+function EventBoardSelector({ events, role, selectedEventId, onChange, managedEvent, loading = false }) {
   const availableEvents = boardEventsForRole(events, role);
   return <section className="event-board-selector">
     <div><p className="eyebrow">Meeting record</p><h2>{role === 'admin' ? 'Choose the meeting or event' : 'Your registered meetings and events'}</h2><p>{role === 'admin' ? 'All information entered below will be saved with this meeting or event.' : 'Choose a registration to revisit the information recorded for that meeting or event.'}</p></div>
-    <label>Meeting or event<select value={selectedEventId} onChange={(event) => onChange(event.target.value)} disabled={loading || !availableEvents.length}><option value="">{availableEvents.length ? 'Select a meeting or event' : role === 'admin' ? 'No meetings or events available' : 'No registered meetings or events'}</option>{availableEvents.map((event) => <option key={event.id} value={event.id}>{event.title} — {event.date}</option>)}</select></label>
+    <label>Meeting or event<select value={selectedEventId} onChange={(event) => onChange(event.target.value)} disabled={Boolean(managedEvent) || loading || !availableEvents.length}><option value="">{availableEvents.length ? 'Select a meeting or event' : role === 'admin' ? 'No meetings or events available' : 'No registered meetings or events'}</option>{availableEvents.map((event) => <option key={event.id} value={event.id}>{event.title} — {event.date}</option>)}</select></label>
   </section>;
 }
 
-function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profileName }) {
+function Dashboard({ events, properties, offers, onNavigate, onOpenEvent, profileName, managedEvent }) {
+  if (managedEvent) return <section className="panel managed-event-overview">
+    <h2>{managedEvent.title}</h2>
+    <p>{[managedEvent.date, managedEvent.time, managedEvent.location].filter(Boolean).join(' · ')}</p>
+    <div className="hero-actions">
+      <button type="button" className="button primary" onClick={() => onOpenEvent(managedEvent)}>Open event details</button>
+      <button type="button" className="button secondary" onClick={() => onNavigate('admin')}>View registration roster</button>
+      <button type="button" className="button secondary" onClick={() => onNavigate('properties')}>View registered properties</button>
+    </div>
+  </section>;
   const registeredEvents = getRegisteredUpcomingEvents(events);
   const event = registeredEvents[0] || { date: 'No date scheduled', title: 'No upcoming registrations', location: 'Open the calendar to register' };
   const selectedPropertyCount = event.selectedPropertyIds?.length || 0;
@@ -345,9 +385,12 @@ function Metric({ icon: Icon, label, value, note, tone }) {
   return <div className="metric-card"><span className={`metric-icon ${tone}`}><Icon size={21} /></span><div><small>{label}</small><strong>{value}</strong><p>{note}</p></div></div>;
 }
 
-function Events({ events, role, setModal }) {
+function Events({ events, role, setModal, managedEvent }) {
   const today = new Date();
-  const [visibleMonth, setVisibleMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1, 12));
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const date = eventDate(managedEvent) || today;
+    return new Date(date.getFullYear(), date.getMonth(), 1, 12);
+  });
   const monthDays = calendarMonthDays(visibleMonth);
   const groupedEvents = eventsByCalendarDate(events);
   const monthEvents = events.filter((event) => {
@@ -367,11 +410,11 @@ function Events({ events, role, setModal }) {
     <section className="calendar-panel" aria-label="Meetings and events calendar">
       <div className="calendar-toolbar">
         <div><p className="eyebrow">Monthly calendar</p><h2>{monthLabel(visibleMonth)}</h2></div>
-        <div className="calendar-controls">
+        {!managedEvent && <div className="calendar-controls">
           <button className="button secondary" type="button" onClick={showToday}>Today</button>
           <button className="icon-button" type="button" aria-label="Previous month" onClick={() => moveMonth(-1)}><ChevronLeft size={19} /></button>
           <button className="icon-button" type="button" aria-label="Next month" onClick={() => moveMonth(1)}><ChevronRight size={19} /></button>
-        </div>
+        </div>}
       </div>
       <div className="calendar-scroll">
         <div className="calendar-shell">
@@ -390,12 +433,12 @@ function Events({ events, role, setModal }) {
   </>;
 }
 
-function Properties({ properties, events, setModal, live, role, currentUserId, currentUserName }) {
+function Properties({ properties, events, setModal, live, role, currentUserId, currentUserName, managedEvent }) {
   const [query, setQuery] = useState('');
   const [eventId, setEventId] = useState('');
   const [eventResults, setEventResults] = useState(null);
   const councilEvents = events.filter((event) => !event.isExternal);
-  const selectedEvent = councilEvents.find((event) => event.id === eventId);
+  const selectedEvent = managedEvent || councilEvents.find((event) => event.id === eventId);
   const selectedEventId = selectedEvent?.id;
 
   useEffect(() => {
@@ -432,7 +475,7 @@ function Properties({ properties, events, setModal, live, role, currentUserId, c
       <button className="button primary" type="button" onClick={() => setModal('property')}><Plus size={17} /> Add property</button>
     </div>} />
     <div className="toolbar property-toolbar"><label className="search-field wide"><Search size={17} /><input value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search properties" placeholder="Search by name, location, or type" /></label>
-      <select className="property-event-filter" aria-label="Filter properties by meeting or event" value={selectedEventId || ''} onChange={(event) => { setEventResults(null); setEventId(event.target.value); }}>
+      <select className="property-event-filter" aria-label="Filter properties by meeting or event" disabled={Boolean(managedEvent)} value={selectedEventId || ''} onChange={(event) => { setEventResults(null); setEventId(event.target.value); }}>
         <option value="">All meetings and events</option>
         {councilEvents.map((event) => <option key={event.id} value={event.id}>{event.title} · {event.date}</option>)}
       </select>
@@ -512,7 +555,7 @@ function BoardEntryActions({ entry, disabled, removingId, onEdit, onRemove }) {
 const reportMoney = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 const reportAmount = (value) => value == null || value === '' ? '' : reportMoney.format(Number(value) || 0);
 
-function CashAndPaper({ live, notify, adminUserId, events, role }) {
+function CashAndPaper({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
@@ -629,7 +672,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role }) {
 
   return <>
     <PageHeading eyebrow="Exchange resources" title="Cash and Paper" copy={isAdmin ? 'Record the cash or paper available for a specific meeting or event.' : 'Revisit the cash and paper information recorded for meetings and events you attended.'} />
-    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Cash and Paper"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
@@ -667,7 +710,7 @@ function CashAndPaper({ live, notify, adminUserId, events, role }) {
   </>;
 }
 
-function HaveWant({ live, notify, adminUserId, events, role }) {
+function HaveWant({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
@@ -782,7 +825,7 @@ function HaveWant({ live, notify, adminUserId, events, role }) {
 
   return <>
     <PageHeading eyebrow="Exchange interests" title="Have / Want" copy={isAdmin ? 'Record what each council member has available and what they want for a specific meeting or event.' : 'Revisit the Have / Want information recorded for meetings and events you attended.'} />
-    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Have / Want"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
@@ -820,7 +863,7 @@ function HaveWant({ live, notify, adminUserId, events, role }) {
   </>;
 }
 
-function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
+function PersonalPropertyServices({ live, notify, adminUserId, events, role, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [users, setUsers] = useState(live ? [] : registrations.map((registration) => ({ id: `demo-${registration.number}`, fullName: registration.name, isActive: true })));
@@ -935,7 +978,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
 
   return <>
     <PageHeading eyebrow="Exchange resources" title="Personal Property and Services" copy={isAdmin ? 'Record personal property and services for a specific meeting or event.' : 'Revisit the personal property and services recorded for meetings and events you attended.'} />
-    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
+    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading || removingId !== null} />
     {isAdmin && selectedEventId && <BoardReportActions key={selectedEventId} title="Personal Property and Services"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || updating || removingId !== null || (live && loadedEventId !== selectedEventId)}
@@ -973,7 +1016,7 @@ function PersonalPropertyServices({ live, notify, adminUserId, events, role }) {
   </>;
 }
 
-function ZanderBoard({ board, setBoard, properties, events, role, live, adminUserId, notify }) {
+function ZanderBoard({ board, setBoard, properties, events, role, live, adminUserId, notify, managedEvent }) {
   const availableEvents = boardEventsForRole(events, role);
   const [selectedEventId, setSelectedEventId] = useState(availableEvents[0]?.id || '');
   const [boardProperties, setBoardProperties] = useState(live ? [] : properties);
@@ -983,8 +1026,9 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   const [loading, setLoading] = useState(live);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const canEdit = role === 'admin' && phase !== 'locked';
-  const canAdd = role === 'admin' && phase === 'adding';
+  const boardReady = !live || loadedEventId === selectedEventId;
+  const canEdit = boardReady && role === 'admin' && phase !== 'locked';
+  const canAdd = boardReady && role === 'admin' && phase === 'adding';
   const selectableProperties = live ? boardProperties : properties;
 
   useEffect(() => {
@@ -1027,7 +1071,7 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
   }, [live, selectedEventId]);
 
   const persistBoard = async (nextBoard = board, nextPhase = phase, nextMatches = matches) => {
-    if (role !== 'admin' || !selectedEventId || saving) return false;
+    if (role !== 'admin' || !selectedEventId || saving || !boardReady) return false;
     if (!live) return true;
     setSaving(true);
     setError('');
@@ -1153,13 +1197,14 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
       eyebrow="Exchange meeting worksheet"
       title="Zander board"
       copy={role === 'admin' ? "Enter and save each meeting's property tables and table-number relationships." : 'Revisit the saved Zander board for meetings and events you attended.'}
-      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
+      action={role === 'admin' ? <div className="zander-actions"><button className="button secondary" disabled={!boardReady || !selectedEventId || saving} onClick={saveCurrentBoard}>{saving ? 'Saving…' : 'Save Board'}</button><button className="button secondary" disabled={!canAdd || !selectedEventId || saving} onClick={addProperty}><Plus size={17} /> Next Property</button><button className="button primary" disabled={!boardReady || !selectedEventId || saving} onClick={handleBoardAction}><ActionIcon size={17} /> {actionLabel}</button></div> : null}
     />
-    <EventBoardSelector events={events} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
+    <EventBoardSelector events={events} managedEvent={managedEvent} role={role} selectedEventId={selectedEventId} onChange={setSelectedEventId} loading={loading} />
     {role === 'admin' && selectedEventId && <BoardReportActions key={selectedEventId} title="Zander board"
       event={availableEvents.find((event) => event.id === selectedEventId)} live={live}
       disabled={loading || saving || (live && loadedEventId !== selectedEventId)} makeTables={makeZanderReport} />}
     {error && <div className="error-banner"><strong>Zander board needs attention.</strong><span>{error}</span></div>}
+    {boardReady ? <>
     <div className={`board-status ${phase === 'locked' ? 'locked' : ''}`}>
       <span><span className="pulse" />{phase === 'adding' ? 'Adding property tables' : phase === 'review' ? 'Property entry closed · administrator review' : 'Zander closed and protected'}</span>
       <div><b>{board.length}</b> {board.length === 1 ? 'property' : 'properties'} <i /> <b>Maximum 4</b> properties per match</div>
@@ -1218,10 +1263,11 @@ function ZanderBoard({ board, setBoard, properties, events, role, live, adminUse
         </section>)}
       </div>}
     </section>
+    </> : loading ? <p role="status">Loading the Zander board…</p> : null}
   </>;
 }
 
-function Admin({ events, setEvents, live, notify, currentUserId }) {
+function Admin({ events, setEvents, live, notify, currentUserId, managedEvent, onOpenEvent }) {
   const roster = live ? [] : registrations;
   const [attendance, setAttendance] = useState(Object.fromEntries(roster.map((r) => [r.number, r.attendance])));
   const [section, setSection] = useState('events');
@@ -1229,7 +1275,10 @@ function Admin({ events, setEvents, live, notify, currentUserId }) {
   return <>
     <PageHeading eyebrow="Council operations" title="Administration" copy="Manage events, registrations, attendance, payments, and council user accounts." />
     <div className="admin-tabs"><button className={section === 'events' ? 'active' : ''} onClick={() => setSection('events')}><CalendarDays size={16} /> Event operations</button><button className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}><Users size={16} /> User maintenance</button></div>
-    {section === 'events' ? <>
+    {section === 'events' ? managedEvent
+      ? <ManagedEventRoster key={managedEvent.id} event={managedEvent} live={live} onOpenEvent={onOpenEvent}
+          demoRoster={managedEvent.id === 'e1' ? roster.map((item) => ({ ...item, status: item.attendance ? 'Attended' : 'Registered' })) : []} />
+      : <>
       <section className="admin-summary"><div><span className="metric-icon teal"><Users /></span><small>Registered</small><strong>{event.registered} / {event.capacity}</strong></div><div><span className="metric-icon gold"><BadgeDollarSign /></span><small>Payments collected</small><strong>{money(event.registered * event.price)}</strong></div><div><span className="metric-icon green"><TicketCheck /></span><small>Checked in</small><strong>{Object.values(attendance).filter(Boolean).length}</strong></div><div className="capacity-control"><label>Event capacity<input type="number" value={event.capacity} onChange={(e) => setEvents(events.map((item) => item.id === event.id ? { ...item, capacity: Number(e.target.value) } : item))} /></label><button className="button secondary">Save</button></div></section>
       <div className="panel admin-table-panel"><div className="panel-heading"><div><p className="eyebrow">Selected meeting</p><h2>Registration roster</h2></div><label className="search-field"><Search size={17} /><input placeholder="Find participant" /></label></div><div className="table-wrap"><table><thead><tr><th>#</th><th>Participant</th><th>Zander properties</th><th>Payment</th><th>Confirmation</th><th>Attendance</th><th /></tr></thead><tbody>{roster.map((registration) => <tr key={registration.number}><td><span className="number-chip">{registration.number}</span></td><td><strong>{registration.name}</strong><small>{registration.email}</small></td><td>{registration.properties}</td><td><span className="status success">{registration.payment}</span></td><td><span className="confirmed"><Check size={14} /> Sent</span></td><td><label className="check-control"><input type="checkbox" checked={attendance[registration.number]} onChange={(e) => setAttendance({ ...attendance, [registration.number]: e.target.checked })} /><span>{attendance[registration.number] ? 'Present' : 'Not marked'}</span></label></td><td><button className="icon-button small"><ChevronDown size={16} /></button></td></tr>)}</tbody></table>{live && !roster.length && <div className="empty-table">Registrations will appear here after members sign up for an event.</div>}</div></div>
     </> : <UserMaintenance live={live} notify={notify} currentUserId={live ? currentUserId : 'demo-0'} />}
@@ -1378,7 +1427,7 @@ function UserMaintenance({ live, notify, currentUserId }) {
   </>;
 }
 
-function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId, role }) {
+function Modal({ type, selectedEvent, selectedProperty, onClose, properties, setProperties, events, setEvents, offers, setOffers, notify, live, userId, role, managedEvent }) {
   const offerableProperties = getOfferableProperties(properties, userId, live);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -1563,7 +1612,7 @@ function Modal({ type, selectedEvent, selectedProperty, onClose, properties, set
     onClose();
   };
   const propertyEventRegistration = selectedProperty && <PropertyEventRegistration key={selectedProperty.id} property={selectedProperty}
-        events={events} role={role} userId={userId} live={live} notify={notify}
+        events={managedEvent ? [managedEvent] : events} role={role} userId={userId} live={live} notify={notify}
         onUnregistered={(eventId, propertyId) => setEvents((current) => current.map((event) =>
           event.id === eventId ? {
             ...event,

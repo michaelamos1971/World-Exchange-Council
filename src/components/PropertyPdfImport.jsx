@@ -108,7 +108,7 @@ function PropertyDraft({ row, members, events, onChange, onRemove, onCopy, initi
   </details>;
 }
 
-export default function PropertyPdfImport({ events, live, demoMembers, onImported, notify, onClose }) {
+export default function PropertyPdfImport({ events, defaultEventId, live, demoMembers, onImported, notify, onClose }) {
   const dialog = useRef(null);
   const [rows, setRows] = useState([]);
   const [members, setMembers] = useState(live ? [] : demoMembers);
@@ -157,7 +157,7 @@ export default function PropertyPdfImport({ events, live, demoMembers, onImporte
       const { readPropertyPdf } = await import('../lib/readPropertyPdf');
       const drafts = [];
       for (const file of files) {
-        const draft = { id: crypto.randomUUID(), fileName: file.name, ownerChoice: '', reviewed: false };
+        const draft = { id: crypto.randomUUID(), fileName: file.name, ownerChoice: '', eventId: defaultEventId || '', reviewed: false };
         if (!/\.pdf$/i.test(file.name) || file.size > 10 * 1024 * 1024) {
           drafts.push({ ...draft, readWarning: 'Choose a PDF no larger than 10 MB to read extracted details.' });
           continue;
